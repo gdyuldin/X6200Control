@@ -18,7 +18,19 @@
 #include <termios.h>
 #include <unistd.h>
 
-#define BUF_SIZE (sizeof(x6200_flow_t) * 3)
+/* SLIP framing used by the MCU (see slip_encode_frame @ 0x080459b4):
+ *   0xC0            -> 0xDB 0xDC
+ *   0xDB            -> 0xDB 0xDD
+ *   frame terminator -> 0xC0
+ * Every byte of the packet can be escaped, so the encoded frame is at most
+ * `sizeof(x6200_flow_t) * 2 + 1` bytes long. */
+#define SLIP_END     0xC0
+#define SLIP_ESC     0xDB
+#define SLIP_ESC_END 0xDC
+#define SLIP_ESC_ESC 0xDD
+
+#define FLOW_ENCODED_MAX (sizeof(x6200_flow_t) * 2 + 1)
+#define BUF_SIZE (FLOW_ENCODED_MAX + sizeof(x6200_flow_t))
 
 static int flow_fd;
 
@@ -159,55 +171,89 @@ AETHER_X6200CTRL_API bool x6200_flow_restart() {
     return open_flow_fd();
 }
 
+/* SLIP-decode the bytes in [src, end) into dst. `dst` must hold the full
+ * decoded packet; extra decoded bytes set *overflow (the caller rejects such
+ * frames). The frame delimiter itself is not part of [src, end). */
+static size_t slip_decode(const uint8_t *src, const uint8_t *end, uint8_t *dst, size_t dst_size, bool *overflow)
+{
+    bool escaped = false;
+
+    size_t len = 0;
+    *overflow = false;
+
+    for (const uint8_t *p = src; p < end; p++) {
+        uint8_t ch = *p;
+
+        if (escaped) {
+            escaped = false;
+
+            if (ch == SLIP_ESC_END) {
+                ch = SLIP_END;
+            } else if (ch == SLIP_ESC_ESC) {
+                ch = SLIP_ESC;
+            }
+        } else if (ch == SLIP_ESC) {
+            escaped = true;
+            continue;
+        }
+
+        if (len < dst_size) {
+            dst[len++] = ch;
+        } else {
+            *overflow = true;
+        }
+    }
+
+    return len;
+}
+
 static bool flow_check(x6200_flow_t *pack)
 {
-    uint32_t crc;
-    uint32_t hkey;
-    uint32_t pack_crc;
-    uint8_t *begin;
-
-    size_t hkey_offset = offsetof(x6200_flow_t, hkey);
-    size_t crc_offset = offsetof(x6200_flow_t, crc);
+    uint8_t frame[sizeof(x6200_flow_t)] __attribute__((aligned(4)));
 
     uint8_t* read_ptr = buf;
 
     bool result = false;
-    while ((buf_write - read_ptr) >= sizeof(x6200_flow_t)) {
-        begin = memmem(read_ptr, buf_write - read_ptr, &magic, sizeof(magic));
+    while (read_ptr < buf_write) {
+        /* 0xC0 never appears in the payload (it is escaped), so it reliably
+         * delimits frames. Keep the trailing bytes if no terminator is in
+         * sight yet: they belong to a frame still being received. */
+        uint8_t *end = memchr(read_ptr, SLIP_END, buf_write - read_ptr);
 
-        if (begin == NULL) {
-            read_ptr = buf_write - sizeof(magic);
-            break;
-        }
-        if ((buf_write - begin) < sizeof(x6200_flow_t)) {
-            read_ptr = begin;
+        if (end == NULL) {
             break;
         }
 
-        hkey = *(uint32_t*)(begin + hkey_offset);
-        pack_crc = *(uint32_t*)(begin + crc_offset);
-        // TODO: add SLIP-decoding
-        crc = calc_crc32((const uint32_t*)begin, sizeof(x6200_flow_t) / 4 - 1);
+        bool overflow;
+        size_t frame_len = slip_decode(read_ptr, end, frame, sizeof(frame), &overflow);
+
+        read_ptr = end + 1;
+
+        if (overflow || frame_len != sizeof(x6200_flow_t)) {
+            continue;
+        }
+
+        x6200_flow_t *cand = (x6200_flow_t *)frame;
+
+        if (cand->magic != magic) {
+            continue;
+        }
+
+        uint32_t hkey = cand->hkey;
+        uint32_t pack_crc = cand->crc;
+        uint32_t crc = calc_crc32((const uint32_t*)frame, sizeof(x6200_flow_t) / 4 - 1);
+
+        if (pack_crc != crc) {
+            // Try use previous hkey
+            cand->hkey = prev_hkey;
+            crc = calc_crc32((const uint32_t*)frame, sizeof(x6200_flow_t) / 4 - 1);
+        }
 
         if (pack_crc == crc) {
-            result = true;
-        } else {
-            // Try use previous hkey
-            *(uint32_t*)(begin + hkey_offset) = prev_hkey;
-            crc = calc_crc32((const uint32_t*)begin, sizeof(x6200_flow_t) / 4 - 1);
-            if (pack_crc == crc) {
-                result = true;
-            }
-        }
-
-        if (!result) {
-            read_ptr = begin + 3;
-
-        } else {
-            memcpy((void *) pack, (void *) begin, sizeof(x6200_flow_t));
+            memcpy((void *) pack, (void *) frame, sizeof(x6200_flow_t));
             pack->hkey = hkey;
-            read_ptr = begin + sizeof(x6200_flow_t);
             prev_hkey = hkey;
+            result = true;
             break;
         }
     }
@@ -216,6 +262,8 @@ static bool flow_check(x6200_flow_t *pack)
         uint16_t tail_len = buf_write - read_ptr;
         memmove(buf, read_ptr, tail_len);
         buf_write = buf + tail_len;
+    } else {
+        buf_write = buf;
     }
     return result;
 }
