@@ -180,10 +180,13 @@ void x6200_control_atu_tune(bool on)
     x6200_control_cmd(x6200_sple_atue_trx, next);
 
     if (on) {
-        x6200_control_host_cmd(0x8004);
+        // Ask the MCU to run the ATU tuning cycle.
+        x6200_control_host_cmd(X6200_HOST_CMD_START_TUNE);  // 0x8004
     } else {
-        // x6200_control_host_cmd(0x8003);
-        // x6200_control_host_cmd(0x8002);
+        // After a tuning cycle the reference application re-reads the
+        // calibration and resets AGC:
+        // x6200_control_host_cmd(X6200_HOST_CMD_UPDATE_CALIB);  // 0x8003
+        // x6200_control_host_cmd(X6200_HOST_CMD_RESET_AGC);     // 0x8002
     }
 }
 

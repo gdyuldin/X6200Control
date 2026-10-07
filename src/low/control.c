@@ -33,13 +33,22 @@ typedef struct __attribute__((__packed__))
     uint32_t arg[x6200_last + 1];
 } all_cmd_struct_t;
 
+/*
+ * Low-level BASE/MCU link over I2C (/dev/i2c-0, slave 0x72).
+ *
+ * All transfers are issued with I2C_RDWR:
+ *   - write:  [16-bit big-endian reg address][data...]
+ *   - read:   [16-bit big-endian reg address] then a repeated-start read
+ * The register map and host-command values are documented in
+ * low/control.h (X6200_REG_* / X6200_HOST_CMD_*).
+ */
 static int i2c_fd = -1;
 static int i2c_addr = 0x72;
 static all_cmd_struct_t all_cmd;
 static uint8_t cur_band = 0;
 
 static char base_info[129];
-static char calibration_data[507];
+static x6200_calibration_data_t calibration_data;
 static char *ver1 = base_info + 1;
 static char *ver2 = base_info + 0x21;
 static char *base_fw_version = base_info + 0x41;
@@ -67,6 +76,8 @@ static void i2c_close()
     i2c_fd = -1;
 }
 
+/* Write `size` bytes to the MCU. The first two bytes of `regs` are the
+ * big-endian register address (e.g. {0xf0,0x00} = 0xf000 calibration block). */
 static bool send_regs(void *regs, size_t size)
 {
     if (i2c_fd < 0) {
@@ -93,6 +104,7 @@ static bool send_regs(void *regs, size_t size)
     return true;
 }
 
+/* Read `cnt` bytes starting at register `reg` (write address, then repeated-start read). */
 static bool get_regs(uint16_t reg, void *buf, uint16_t cnt) {
     if (i2c_fd < 0) {
         printf("Can't read from i2c, not opened");
@@ -133,9 +145,10 @@ bool x6200_control_init()
     }
     memset(&all_cmd, 0, sizeof(all_cmd));
 
+    // Wait for the MCU/baseband to signal "ready" (register 0x2000).
     uint8_t val;
     while (true) {
-        if (!get_regs(0x2000, &val, 1)) {
+        if (!get_regs(X6200_REG_READY, &val, 1)) {
             printf("Can't connect BASE, retry after 1s\n");
             usleep(1000000);
         } else if (val == 0) {
@@ -146,7 +159,8 @@ bool x6200_control_init()
         }
     }
 
-    if (!get_regs(0, base_info, sizeof(base_info))) {
+    // BASE/FPGA info: 129 bytes, ver1@+1, ver2@+0x21, fw_version@+0x41, fw_date@+0x61.
+    if (!get_regs(X6200_REG_BASE_INFO, base_info, sizeof(base_info))) {
         printf("Can't read BASE info\n");
         return false;
     }
@@ -155,12 +169,13 @@ bool x6200_control_init()
     printf("BASE fw version: %s\n", base_fw_version);
     printf("BASE fw date: %s\n", base_fw_date);
 
-    if (!get_regs(0x100, calibration_data, sizeof(calibration_data))) {
+    // Calibration block (507 bytes): loaded from EEPROM by the MCU at boot.
+    if (!get_regs(X6200_REG_CALIB, &calibration_data, sizeof(calibration_data))) {
         printf("Can't read BASE calibration data\n");
         return false;
     }
 
-    // // Copy from captures OEM
+    // // Reference command sequence captured from the vendor application:
     // x6200_control_cmd(x6200_vi_vm, 0x00000000);
     // x6200_control_cmd(x6200_vfoa_freq, 0x00d81080);
     // x6200_control_cmd(x6200_vfoa_mode, 0x00000006);
@@ -209,27 +224,32 @@ bool x6200_control_init()
     // x6200_control_cmd(x6200_filter_nfm, 0xe2b41d4c);
     // x6200_control_cmd(x6200_filter_wfm, 0xe0c01f40);
 
-    // Write calib data
+    // Write calib data back to the MCU RAM copy (register 0xf000). This does
+    // NOT persist: send X6200_HOST_CMD_SAVE_CALIB (0x8005) to store to EEPROM.
     // iicWrite(0xf000,1,(char *)&this->calibration_data_maybe,0x1fb);
 
-    // Open TX
-    if ((calibration_data[280] == 0) || (calibration_data[280] == 1)) {
-        calibration_data[280] = 1;
+    // Enable "Fullband Txe": a legitimate configuration option provided by the
+    // hardware design. When 1, the MCU stops restricting transmit to the
+    // calibrated per-band ranges (bands[] below); see docs/mcu-protocol.md.
+    if ((calibration_data.fullband_txe == 0) || (calibration_data.fullband_txe == 1)) {
+        calibration_data.fullband_txe = 1;
     } else {
-        printf("Wrong calibration data for open TX: %x\n", calibration_data[280]);
+        printf("Wrong calibration data for open TX: %x\n", calibration_data.fullband_txe);
     }
     char calib_data_req[sizeof(calibration_data) + 2];
-    calib_data_req[0] = 0xf0;
-    calib_data_req[1] = 0x00;
-    memcpy(calib_data_req + 2, calibration_data, sizeof(calibration_data));
+    calib_data_req[0] = (X6200_REG_CALIB_WRITE >> 8) & 0xFF;  // 0xf0
+    calib_data_req[1] = (X6200_REG_CALIB_WRITE >> 0) & 0xFF;  // 0x00
+    memcpy(calib_data_req + 2, &calibration_data, sizeof(calibration_data));
     send_regs(calib_data_req, sizeof(calib_data_req));
 
-    // Send host_cmd
-    if (!x6200_control_host_cmd(0x8003)) {
+    // Send host_cmd:
+    //   0x8003 dumps/updates calibrate data (MCU only logs it),
+    //   0x8002 resets the AGC.
+    if (!x6200_control_host_cmd(X6200_HOST_CMD_UPDATE_CALIB)) {
         printf("Can't send host_cmd 0x8003\n");
         return false;
     }
-    if (!x6200_control_host_cmd(0x8002)) {
+    if (!x6200_control_host_cmd(X6200_HOST_CMD_RESET_AGC)) {
         printf("Can't send host_cmd 0x8002\n");
         return false;
     }
@@ -344,45 +364,27 @@ bool x6200_control_init()
     // 3e80 - 16000
     all_cmd.arg[x6200_filter_wfm] = 0x803ec180;
 
-    // // "[INFO] Baseband is ready"
-    // // "160m 1800000  - 2000000"
-    // // "80m  3500000  - 4000000"
-    // // "60m  5332000  - 5405000"
-    // // "40m  7000000  - 7300000"
-    // // "30m  10100000 - 10150000"
-    // // "20m  14000000 - 14350000"
-    // // "17m  18068000 - 18168000"
-    // // "15m  21000000 - 21450000"
-    // // "12m  24890000 - 24990000"
-    // // "10m  28000000 - 29700000"
-    // // "6m   50000000 - 54000000"
-    // // "FullBandTx: 0"
-    // // "Bias drive: 3360"
-    // // "Bias final: 3820"
-    // // "S-Meter offset: 30"
-    // // "[DEBUG] Update Front VFO Frequency 7074000"
-    // // "[DEBUG] Write host cmd 8003"
-    // // "[DEBUG] Write host cmd 8002"
-    // // "[DEBUG] Get DBus connection 0x8b8038"
-
-
-
-    // // x6200_rx_filters - same as for other filters
-    // // host_cmd?
-
-    // // save calibrate params
-    // // 0x8005
-
-    // // MainWidget::slot_atuTune
-    // // atu start
-    // // 0x8004
-
-    // // slot_basebandStateChanged (param == 1)
-    // // After base band state changed
-    // // 0x8003
-    // // 0x8002
-
-    // // slot_receiveCommand
+    // Example calibration dump reported by the MCU on host cmd 0x8003. The
+    // numeric values are per-unit data; the field mapping is what matters:
+    //   "160m 1800000  - 2000000"      -> calibration_data.bands[0]  (lo / hi)
+    //   "80m  3500000  - 4000000"      -> calibration_data.bands[1]
+    //   "60m  5332000  - 5405000"      -> calibration_data.bands[2]
+    //   "40m  7000000  - 7300000"      -> calibration_data.bands[3]
+    //   "30m  10100000 - 10150000"     -> calibration_data.bands[4]
+    //   "20m  14000000 - 14350000"     -> calibration_data.bands[5]
+    //   "17m  18068000 - 18168000"     -> calibration_data.bands[6]
+    //   "15m  21000000 - 21450000"     -> calibration_data.bands[7]
+    //   "12m  24890000 - 24990000"     -> calibration_data.bands[8]
+    //   "10m  28000000 - 29700000"     -> calibration_data.bands[9]
+    //   "6m   50000000 - 54000000"     -> calibration_data.bands[10]
+    //   "FullBandTx: 0"                -> calibration_data.fullband_txe
+    //   "Bias drive: 3360"             -> calibration_data.bias_drive
+    //   "Bias final: 3820"             -> calibration_data.bias_final
+    //   "S-Meter offset: 30"           -> calibration_data.smeter_offset_hf
+    //
+    // Host command mapping (see docs/mcu-protocol.md):
+    //   0x8003 update/dump calibration, 0x8005 save to EEPROM,
+    //   0x8004 start ATU tuning, 0x8002 reset AGC.
 
     // x6200_control_cmd(x6200_miceq, 0x00000000);
     // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
@@ -438,10 +440,16 @@ bool x6200_control_init()
     return true;
 }
 
+/*
+ * Send a 16-bit host command to the MCU (register 0xfffe).
+ * Known commands: see X6200_HOST_CMD_* in low/control.h. The MCU handles
+ * 0x8002 reset AGC, 0x8003 update/dump calibration, 0x8004 start ATU tune,
+ * 0x8005 save calibration to EEPROM, 0x8009 power off, 0x800A IAP/reboot.
+ */
 bool x6200_control_host_cmd(uint16_t data)
 {
     uint16_t command[2];
-    uint16_t addr = 0xfffe;
+    uint16_t addr = X6200_REG_HOST_CMD;
 
     command[0] = (addr & 0xFF) << 8 | (addr >> 8);
     command[1] = data;
@@ -449,6 +457,11 @@ bool x6200_control_host_cmd(uint16_t data)
     return send_regs(&command, sizeof(command));
 }
 
+/*
+ * Update one command word in the MCU command block. The word is written to
+ * register `cmd * 4` (0x0000..0x00d7); the MCU diffs the block and applies the
+ * change (see x6200_cmd_enum_t for the command meanings).
+ */
 bool x6200_control_cmd(x6200_cmd_enum_t cmd, uint32_t arg)
 {
     all_cmd.arg[cmd] = arg;
@@ -468,15 +481,18 @@ uint32_t x6200_control_get(x6200_cmd_enum_t cmd)
     return all_cmd.arg[cmd];
 }
 
+/* Read the first 0x80 bytes of base/FPGA info (register 0x0000). */
 char *x6200_control_get_fw_version()
 {
     static char version[0x80] = "\0";
-    if (get_regs(0, version, 0x80))
+    if (get_regs(X6200_REG_BASE_INFO, version, 0x80))
         return version;
     else
         return NULL;
 }
 
+/* Re-send the whole command block (register 0x0000, 0xd8 bytes); used to keep
+ * the MCU shadow in sync / recover the I2C link. */
 void x6200_control_idle()
 {
     if (!send_regs(&all_cmd, sizeof(all_cmd))) {

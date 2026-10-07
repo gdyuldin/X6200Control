@@ -186,7 +186,7 @@ static bool flow_check(x6200_flow_t *pack)
 
         hkey = *(uint32_t*)(begin + hkey_offset);
         pack_crc = *(uint32_t*)(begin + crc_offset);
-
+        // TODO: add SLIP-decoding
         crc = calc_crc32((const uint32_t*)begin, sizeof(x6200_flow_t) / 4 - 1);
 
         if (pack_crc == crc) {
