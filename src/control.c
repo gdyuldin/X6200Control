@@ -467,21 +467,21 @@ void x6200_control_vm_set(bool on) {
 /* DSP */
 
 void x6200_control_dnf_set(x6200_dnf_mode_t mode) {
-    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfe) & (~(3 << 24));
+    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) & (~(3 << 24));
 
-    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfe, prev | ((mode & 3) << 24));
+    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, prev | ((mode & 3) << 24));
 }
 
 void x6200_control_dnf_center_set(uint16_t freq) {
-    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfe) & (~(0xFFF));
+    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) & (~(0xFFF));
 
-    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfe, prev | (freq & 0xFFF));
+    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, prev | (freq & 0xFFF));
 }
 
 void x6200_control_dnf_width_set(uint16_t hz) {
-    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfe) & (~(0xFFF << 12));
+    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) & (~(0xFFF << 12));
 
-    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfe, prev | ((hz & 0xFFF) << 12));
+    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, prev | ((hz & 0xFFF) << 12));
 }
 
 void x6200_control_nb_set(bool on) {

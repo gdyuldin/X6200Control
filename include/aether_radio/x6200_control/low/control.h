@@ -49,7 +49,7 @@ typedef enum
     x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, // mic sel, PTT mode, charger, sp mode, aux IQ, sqlthr, sql-fm, sql enable
     x6200_voxg_voxag_voxdly_voxe, // VOX gain (bits0..6) | ag (7..13) | delay (14..25) | enable (26)
     x6200_nrthr_nbw_nbthr_nre_nbe, // NR threshold (0..7) | NB width (8..15) | NB threshold (16..23) | NR en (24) | NB en (25)
-    x6200_dnfcnt_dnfwidth_dnfe,   // DNF centre (0..11) | DNF width (12..23) | DNF mode (24..25)
+    x6200_dnfcnt_dnfwidth_dnfmode,   // DNF centre (0..11) | DNF width (12..23) | DNF mode (24..25)
     x6200_cmplevel_cmpe,          // compressor level (bits0..3) | compressor enable (bit4)
     // 26 - 1, 0  (unused gap)
     x6200_agcknee_agcslope_agchang = 27, // AGC knee (0..7) | slope (8..11) | hang (12)
