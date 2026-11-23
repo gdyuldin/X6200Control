@@ -20,6 +20,11 @@ AETHER_X6200CTRL_API bool x6200_uart_close_fd();
 AETHER_X6200CTRL_NO_EXPORT void x6200_uart_lock();
 AETHER_X6200CTRL_NO_EXPORT void x6200_uart_unlock();
 
+/* While suspended, x6200_uart_read()/x6200_uart_read_wait() return 0 without
+ * touching the port. Used to hand the UART over to the firmware updater so the
+ * flow parser stops consuming bytes. x6200_uart_communicate() is not gated. */
+AETHER_X6200CTRL_NO_EXPORT void x6200_uart_set_suspended(bool on);
+
 AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read(void *buf, size_t nbytes);
 AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read_wait(void *buf, size_t nbytes, int timeout_ms);
 AETHER_X6200CTRL_NO_EXPORT void x6200_uart_flush();

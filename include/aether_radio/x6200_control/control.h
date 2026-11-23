@@ -62,7 +62,7 @@ AETHER_X6200CTRL_API void x6200_control_atu_tune(bool on);          /* Toggle AT
 AETHER_X6200CTRL_API void x6200_control_poweroff();                 /* Poweroff the device */
 AETHER_X6200CTRL_API void x6200_control_split_set(bool on);         /* Toggle split */
 AETHER_X6200CTRL_API void x6200_control_atu_set(bool on);           /* Toggle using ATU */
-AETHER_X6200CTRL_API void x6200_control_modem_set(bool on);         /* Toggle serial port for SMT32 firmware update */
+AETHER_X6200CTRL_API void x6200_control_modem_set(bool on);         /* Toggle modem TX (listening Linux) */
 AETHER_X6200CTRL_API void x6200_control_swrscan_set(bool on);       /* Toggle SWR scan process */
 AETHER_X6200CTRL_API void x6200_control_calibration_set(bool on);   /* Toggle calibration process after update STM32 firmware */
 AETHER_X6200CTRL_API void x6200_control_charger_set(bool on);       /* Toggle charger */
@@ -154,3 +154,45 @@ AETHER_X6200CTRL_API void x6200_control_mic_eq_p2_set(int8_t level);
 AETHER_X6200CTRL_API void x6200_control_mic_eq_p3_set(int8_t level);
 AETHER_X6200CTRL_API void x6200_control_mic_eq_p4_set(int8_t level);
 AETHER_X6200CTRL_API void x6200_control_mic_eq_p5_set(int8_t level);
+
+/* Firmware (base/MCU) upgrade over the UART. */
+
+typedef enum
+{
+    X6200_FW_UPGRADE_TRIGGER = 0,   /* 'c' -> 'y', wait for 11 'y' */
+    X6200_FW_UPGRADE_CONNECT,       /* 'c' -> 'y' */
+    X6200_FW_UPGRADE_ERASE,         /* 'r' -> 'g' */
+    X6200_FW_UPGRADE_XMODEM_START,  /* 'p' -> 'g', then wait for 'C' */
+    X6200_FW_UPGRADE_SENDING,       /* sending XMODEM blocks, progress 0..100 */
+    X6200_FW_UPGRADE_REBOOT,        /* EOT -> ACK */
+    X6200_FW_UPGRADE_DONE,
+
+    X6200_FW_UPGRADE_ERR_FILE = 100,
+    X6200_FW_UPGRADE_ERR_UART,
+    X6200_FW_UPGRADE_ERR_TRIGGER,
+    X6200_FW_UPGRADE_ERR_CONNECT,
+    X6200_FW_UPGRADE_ERR_ERASE,
+    X6200_FW_UPGRADE_ERR_XMODEM_START,
+    X6200_FW_UPGRADE_ERR_SENDING,
+    X6200_FW_UPGRADE_ERR_REBOOT,
+} x6200_fw_upgrade_code_t;
+
+typedef struct
+{
+    x6200_fw_upgrade_code_t code;
+    int progress;                   /* 0..100, meaningful for X6200_FW_UPGRADE_SENDING */
+} x6200_fw_upgrade_msg_t;
+
+typedef void (*x6200_fw_upgrade_cb)(x6200_fw_upgrade_msg_t msg);
+
+/*
+ * Start a firmware upgrade in a background thread and return immediately.
+ * `notify_cb` is invoked from that thread with stage/progress updates and with
+ * the final DONE / ERR_* code. Returns false if an upgrade is already running
+ * or the arguments are invalid. The UART is taken over exclusively for the
+ * duration; the flow parser stops consuming bytes meanwhile.
+ */
+AETHER_X6200CTRL_API bool x6200_base_firmware_upgrade(const char *path,
+                                                      x6200_fw_upgrade_cb notify_cb);
+AETHER_X6200CTRL_API bool x6200_fw_upgrade_is_running(void);
+AETHER_X6200CTRL_API void x6200_fw_upgrade_wait(void);

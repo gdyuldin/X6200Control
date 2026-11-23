@@ -20,6 +20,7 @@
 static int uart_fd = -1;
 static int epoll_fd = -1;
 static pthread_mutex_t fd_mutex = PTHREAD_MUTEX_INITIALIZER;
+static volatile bool is_suspended = false;
 
 bool x6200_uart_open_fd()
 {
@@ -87,8 +88,16 @@ void x6200_uart_unlock()
     pthread_mutex_unlock(&fd_mutex);
 }
 
+void x6200_uart_set_suspended(bool on)
+{
+    is_suspended = on;
+}
+
 ssize_t x6200_uart_read(void *buf, size_t nbytes)
 {
+    if (is_suspended)
+        return 0;
+
     x6200_uart_lock();
     ssize_t res = read(uart_fd, buf, nbytes);
     x6200_uart_unlock();
@@ -97,7 +106,7 @@ ssize_t x6200_uart_read(void *buf, size_t nbytes)
 
 ssize_t x6200_uart_read_wait(void *buf, size_t nbytes, int timeout_ms)
 {
-    if (nbytes == 0 || timeout_ms <= 0)
+    if (nbytes == 0 || timeout_ms <= 0 || is_suspended)
         return 0;
 
     struct timespec start;
