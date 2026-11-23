@@ -82,17 +82,20 @@ void x6200_control_record_set(bool on)
 
 void x6200_control_spmode_set(bool phone)
 {
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~(1 << 5));
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.spmode = phone;
 
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | (phone << 5));
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
 }
 
 /* Filters */
 
 void x6200_control_ssb_filter_set_set(uint16_t low, uint16_t high)
 {
-    uint32_t val = (((uint32_t)high) << 16) + low;
-    x6200_control_cmd(x6200_filter_ssb, val);
+    x6200_ssb_filter_t val = { .v = { .low = low, .high = high } };
+    x6200_control_cmd(x6200_filter_ssb, val.i);
     // x6200_control_cmd(x6200_filter_ssb_2, val);
 }
 
@@ -133,22 +136,22 @@ void set_rx_filters(uint32_t val)
 
 void x6200_control_rx_filter_set(int16_t low, int16_t high)
 {
-    uint32_t val = (((uint32_t)low) << 16) | high;
-    set_rx_filters(val);
+    x6200_rxfilter_t val = { .v = { .high = high, .low = low } };
+    set_rx_filters(val.i);
 }
 
 void x6200_control_rx_filter_set_low(int16_t low)
 {
-    uint32_t val = x6200_control_get(x6200_rxfilter) & (0x0000FFFF);
-    val |= (((uint32_t)low) << 16);
-    set_rx_filters(val);
+    x6200_rxfilter_t val = { .i = x6200_control_get(x6200_rxfilter) };
+    val.v.low = low;
+    set_rx_filters(val.i);
 }
 
 void x6200_control_rx_filter_set_high(int16_t high)
 {
-    uint32_t val = x6200_control_get(x6200_rxfilter) & (0xFFFF0000);
-    val |= high;
-    set_rx_filters(val);
+    x6200_rxfilter_t val = { .i = x6200_control_get(x6200_rxfilter) };
+    val.v.high = high;
+    set_rx_filters(val.i);
 }
 
 /* Operation */
@@ -273,34 +276,40 @@ void x6200_control_calibration_set(bool on)
 }
 
 void x6200_control_rfg_set(uint8_t rfg) {
-    uint32_t prev = x6200_control_get(x6200_rfg_txpwr) & (~0xFF);
+    x6200_rfg_txpwr_t val = { .i = x6200_control_get(x6200_rfg_txpwr) };
+    val.v.rfg = rfg;
 
-    x6200_control_cmd(x6200_rfg_txpwr, prev | rfg);
+    x6200_control_cmd(x6200_rfg_txpwr, val.i);
 }
 
 void x6200_control_txpwr_set(float pwr) {
-    uint32_t prev = x6200_control_get(x6200_rfg_txpwr) & (0xFF);
-    uint8_t  p = pwr * 10.0f;
+    x6200_rfg_txpwr_t val = { .i = x6200_control_get(x6200_rfg_txpwr) };
+    val.v.txpwr = pwr * 10.0f;
 
-    x6200_control_cmd(x6200_rfg_txpwr, prev | (p << 8));
+    x6200_control_cmd(x6200_rfg_txpwr, val.i);
 }
 
 void x6200_control_charger_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~(1 << 4));
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.charger = on;
 
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | (on << 4));
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
 }
 
 void x6200_control_bias_drive_set(uint16_t x) {
-    uint32_t prev = x6200_control_get(x6200_biasdrive_biasfinal) & (~(0xFFFF));
+    x6200_biasdrive_biasfinal_t val = { .i = x6200_control_get(x6200_biasdrive_biasfinal) };
+    val.v.drive = x;
 
-    x6200_control_cmd(x6200_biasdrive_biasfinal, prev | x);
+    x6200_control_cmd(x6200_biasdrive_biasfinal, val.i);
 }
 
 void x6200_control_bias_final_set(uint16_t x) {
-    uint32_t prev = x6200_control_get(x6200_biasdrive_biasfinal) & (~(0xFFFF << 16));
+    x6200_biasdrive_biasfinal_t val = { .i = x6200_control_get(x6200_biasdrive_biasfinal) };
+    val.v.final = x;
 
-    x6200_control_cmd(x6200_biasdrive_biasfinal, prev | (x << 16));
+    x6200_control_cmd(x6200_biasdrive_biasfinal, val.i);
 }
 
 void x6200_control_sql_set(uint8_t sql) {
@@ -313,40 +322,58 @@ void x6200_control_sql_set(uint8_t sql) {
     // 0054 02010b00
     // 0034 00000000
     // 0054 02000b00
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~(0xFF << 8));
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | (sql << 8));
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.sql = sql;
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
     x6200_control_sql_enable_set(sql > 0);
 }
 
 void x6200_control_sql_fm_set(uint8_t sql) {
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~(0xFF << 16));
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.sql_fm = sql;
 
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | (sql << 16));
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
     x6200_control_sql_enable_set(sql > 0);
 }
 
 void x6200_control_sql_enable_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~(1 << 24));
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.sql_en = on;
 
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | (on << 24));
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
 }
 
 void x6200_control_monitor_level_set(uint8_t level) {
-    uint32_t prev = x6200_control_get(x6200_monilevel_fftdec_fftzoomcw) & (~0xFF);
+    x6200_monilevel_fftdec_fftzoomcw_t val = {
+        .i = x6200_control_get(x6200_monilevel_fftdec_fftzoomcw)
+    };
+    val.v.monilevel = level;
 
-    x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, prev | level);
+    x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, val.i);
 }
 
 void x6200_control_fft_dec_set(uint8_t dec) {
-    uint32_t prev = x6200_control_get(x6200_monilevel_fftdec_fftzoomcw) & (~(0xF << 8));
+    x6200_monilevel_fftdec_fftzoomcw_t val = {
+        .i = x6200_control_get(x6200_monilevel_fftdec_fftzoomcw)
+    };
+    val.v.fft_dec = dec;
 
-    x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, prev | (dec & 0xF) << 8);
+    x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, val.i);
 }
 
 void x6200_control_fft_zoom_cw_set(uint8_t zoom) {
-    uint32_t prev = x6200_control_get(x6200_monilevel_fftdec_fftzoomcw) & (~(0xF << 12));
+    x6200_monilevel_fftdec_fftzoomcw_t val = {
+        .i = x6200_control_get(x6200_monilevel_fftdec_fftzoomcw)
+    };
+    val.v.fft_zoom_cw = zoom;
 
-    x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, prev | (zoom & 0xF) << 12);
+    x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, val.i);
 }
 
 // void x6200_control_rx_filter_set(bool on) {
@@ -357,181 +384,214 @@ void x6200_control_fft_zoom_cw_set(uint8_t zoom) {
 /* Keyer settings */
 
 void x6200_control_key_speed_set(uint8_t wpm) {
-    uint32_t prev = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) & (~0xFF);
+    x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t val = {
+        .i = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain)
+    };
+    val.v.speed = wpm;
 
-    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, prev | wpm);
+    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, val.i);
 }
 
 void x6200_control_key_mode_set(x6200_key_mode_t mode) {
-    uint32_t prev = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) & (~(3 << 8));
+    x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t val = {
+        .i = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain)
+    };
+    val.v.key_mode = mode;
 
-    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, prev | ((mode & 3) << 8));
+    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, val.i);
 }
 
 void x6200_control_iambic_mode_set(x6200_iambic_mode_t mode) {
-    uint32_t prev = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) & (~(3 << 10));
+    x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t val = {
+        .i = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain)
+    };
+    val.v.iambic = mode;
 
-    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, prev | ((mode & 3) << 10));
+    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, val.i);
 }
 
 void x6200_control_key_tone_set(uint16_t tone) {
-    uint32_t prev = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) & (~(0x7FF << 12));
+    x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t val = {
+        .i = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain)
+    };
+    val.v.cw_tone = tone;
 
-    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, prev | ((tone & 0x7FF) << 12));
+    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, val.i);
 }
 
 void x6200_control_key_vol_set(uint16_t vol) {
-    uint32_t prev = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) & (~(0x3F << 23));
+    x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t val = {
+        .i = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain)
+    };
+    val.v.cw_vol = vol;
 
-    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, prev | ((vol & 0x3F) << 23));
+    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, val.i);
 }
 
 void x6200_control_key_train_set(bool train) {
-    uint32_t prev = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain) & (~(1 << 29));
+    x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t val = {
+        .i = x6200_control_get(x6200_ks_km_kimb_cwtone_cwvol_cwtrain)
+    };
+    val.v.cw_train = train;
 
-    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, prev | ((train & 1) << 29));
+    x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, val.i);
 }
 
 void x6200_control_qsk_time_set(uint16_t time) {
-    uint32_t prev = x6200_control_get(x6200_qsktime_kr) & (~(0xFFFF));
+    x6200_qsktime_kr_t val = { .i = x6200_control_get(x6200_qsktime_kr) };
+    val.v.qsk_time = time;
 
-    x6200_control_cmd(x6200_qsktime_kr, prev | (time & 0xFFFF));
+    x6200_control_cmd(x6200_qsktime_kr, val.i);
 }
 
 void x6200_control_key_ratio_set(float ratio) {
-    uint32_t  prev = x6200_control_get(x6200_qsktime_kr) & (~((uint32_t) 0xFFFF << 16));
-    uint16_t  r = ratio * 10.0f;
+    x6200_qsktime_kr_t val = { .i = x6200_control_get(x6200_qsktime_kr) };
+    val.v.key_ratio = ratio * 10.0f;
 
-    x6200_control_cmd(x6200_qsktime_kr, prev | ((r & 0xFFFF) << 16));
+    x6200_control_cmd(x6200_qsktime_kr, val.i);
 }
 
 void x6200_control_linein_set(uint8_t gain) {
-    uint32_t prev = x6200_control_get(x6200_ling_loutg_imicg_hmicg) & (~(0xFF));
+    x6200_ling_loutg_imicg_hmicg_t val = { .i = x6200_control_get(x6200_ling_loutg_imicg_hmicg) };
+    val.v.ling = gain;
 
-    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, prev | gain);
+    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, val.i);
 }
 
 void x6200_control_lineout_set(uint8_t gain) {
-    uint32_t prev = x6200_control_get(x6200_ling_loutg_imicg_hmicg) & (~(0xFF << 8));
+    x6200_ling_loutg_imicg_hmicg_t val = { .i = x6200_control_get(x6200_ling_loutg_imicg_hmicg) };
+    val.v.loutg = gain;
 
-    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, prev | (gain << 8));
+    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, val.i);
 }
 
 void x6200_control_iqout_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~(1 << 6));
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.aux_iq_gen = on;
 
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | (on << 6));
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
 }
 
 void x6200_control_imic_set(uint8_t gain) {
-    uint32_t prev = x6200_control_get(x6200_ling_loutg_imicg_hmicg) & (~(0xFF << 16));
+    x6200_ling_loutg_imicg_hmicg_t val = { .i = x6200_control_get(x6200_ling_loutg_imicg_hmicg) };
+    val.v.imicg = gain;
 
-    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, prev | (gain << 16));
+    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, val.i);
 }
 
 void x6200_control_hmic_set(uint8_t gain) {
-    uint32_t prev = x6200_control_get(x6200_ling_loutg_imicg_hmicg) & (~((uint32_t)0xFF << 24));
+    x6200_ling_loutg_imicg_hmicg_t val = { .i = x6200_control_get(x6200_ling_loutg_imicg_hmicg) };
+    val.v.hmicg = gain;
 
-    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, prev | (gain << 24));
+    x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, val.i);
 }
 
 void x6200_control_mic_set(x6200_mic_sel_t mic) {
-    uint32_t prev = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr) & (~3);
+    x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t val = {
+        .i = x6200_control_get(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr)
+    };
+    val.v.mic = mic;
 
-    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, prev | mic);
+    x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, val.i);
 }
 
 void x6200_control_vfo_set(x6200_vfo_t vfo) {
     fg_vfo = vfo;
 
-    uint32_t prev = x6200_control_get(x6200_vi_vm) & (~(0xFF));
+    x6200_vi_vm_t val = { .i = x6200_control_get(x6200_vi_vm) };
+    val.v.vfo = vfo;
 
-    x6200_control_cmd(x6200_vi_vm, prev | vfo);
+    x6200_control_cmd(x6200_vi_vm, val.i);
 }
 
 void x6200_control_vm_set(bool on) {
+    x6200_vi_vm_t val = { .i = x6200_control_get(x6200_vi_vm) };
+    val.v.vm = on;
 
-    uint32_t prev = x6200_control_get(x6200_vi_vm);
-
-    uint32_t next;
-
-    if (on) {
-        next = prev | 0x10000;
-    } else {
-        next = prev & 0xfffeffff;
-    }
-
-    x6200_control_cmd(x6200_vi_vm, next);
+    x6200_control_cmd(x6200_vi_vm, val.i);
 }
 
 /* DSP */
 
 void x6200_control_dnf_set(x6200_dnf_mode_t mode) {
-    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) & (~(3 << 24));
+    x6200_dnfcnt_dnfwidth_dnfmode_t val = { .i = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) };
+    val.v.mode = mode;
 
-    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, prev | ((mode & 3) << 24));
+    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, val.i);
 }
 
 void x6200_control_dnf_center_set(uint16_t freq) {
-    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) & (~(0xFFF));
+    x6200_dnfcnt_dnfwidth_dnfmode_t val = { .i = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) };
+    val.v.centre = freq;
 
-    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, prev | (freq & 0xFFF));
+    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, val.i);
 }
 
 void x6200_control_dnf_width_set(uint16_t hz) {
-    uint32_t prev = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) & (~(0xFFF << 12));
+    x6200_dnfcnt_dnfwidth_dnfmode_t val = { .i = x6200_control_get(x6200_dnfcnt_dnfwidth_dnfmode) };
+    val.v.width = hz;
 
-    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, prev | ((hz & 0xFFF) << 12));
+    x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfmode, val.i);
 }
 
 void x6200_control_nb_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) & (~(1 << 25));
+    x6200_nrthr_nbw_nbthr_nre_nbe_t val = { .i = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) };
+    val.v.nbe = on;
 
-    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, prev | (on << 25));
+    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, val.i);
 }
 
 void x6200_control_nb_level_set(uint8_t level) {
-    uint32_t prev = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) & (~(0xFF << 16));
+    x6200_nrthr_nbw_nbthr_nre_nbe_t val = { .i = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) };
+    val.v.nb_level = level;
 
-    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, prev | (level << 16));
+    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, val.i);
 }
 
 void x6200_control_nb_width_set(uint8_t hz) {
-    uint32_t prev = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) & (~(0xFF << 8));
+    x6200_nrthr_nbw_nbthr_nre_nbe_t val = { .i = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) };
+    val.v.nb_width = hz;
 
-    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, prev | (hz << 8));
+    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, val.i);
 }
 
 void x6200_control_nr_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) & (~(1 << 24));
+    x6200_nrthr_nbw_nbthr_nre_nbe_t val = { .i = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) };
+    val.v.nre = on;
 
-    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, prev | (on << 24));
+    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, val.i);
 }
 
 void x6200_control_nr_level_set(uint8_t level) {
-    uint32_t prev = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) & (~0xFF);
+    x6200_nrthr_nbw_nbthr_nre_nbe_t val = { .i = x6200_control_get(x6200_nrthr_nbw_nbthr_nre_nbe) };
+    val.v.nr_level = level;
 
-    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, prev | level);
+    x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, val.i);
 }
 
 /* AGC */
 
 void x6200_control_agc_hang_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_agcknee_agcslope_agchang) & (~(1 << 12));
+    x6200_agcknee_agcslope_agchang_t val = { .i = x6200_control_get(x6200_agcknee_agcslope_agchang) };
+    val.v.hang = on;
 
-    x6200_control_cmd(x6200_agcknee_agcslope_agchang, prev | (on << 12));
+    x6200_control_cmd(x6200_agcknee_agcslope_agchang, val.i);
 }
 
 void x6200_control_agc_knee_set(int8_t db) {
-    uint32_t prev = x6200_control_get(x6200_agcknee_agcslope_agchang) & (~0xFF);
+    x6200_agcknee_agcslope_agchang_t val = { .i = x6200_control_get(x6200_agcknee_agcslope_agchang) };
+    val.v.knee = db;
 
-    x6200_control_cmd(x6200_agcknee_agcslope_agchang, prev | (db & 0xFF));
+    x6200_control_cmd(x6200_agcknee_agcslope_agchang, val.i);
 }
 
 void x6200_control_agc_slope_set(uint8_t db) {
-    uint32_t prev = x6200_control_get(x6200_agcknee_agcslope_agchang) & (~(0xF << 8));
+    x6200_agcknee_agcslope_agchang_t val = { .i = x6200_control_get(x6200_agcknee_agcslope_agchang) };
+    val.v.slope = db;
 
-    x6200_control_cmd(x6200_agcknee_agcslope_agchang, prev | (db << 8));
+    x6200_control_cmd(x6200_agcknee_agcslope_agchang, val.i);
 }
 
 void x6200_control_agc_time_set(uint16_t ms) {
@@ -541,153 +601,176 @@ void x6200_control_agc_time_set(uint16_t ms) {
 /* VOX */
 
 void x6200_control_vox_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) & (~(1 << 26));
+    x6200_vox_t val = { .i = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) };
+    val.v.on = on;
 
-    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, prev | (on << 26));
+    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, val.i);
 }
 
 void x6200_control_vox_ag_set(uint8_t level) {
-    uint32_t prev = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) & (~(0x7F << 7));
+    x6200_vox_t val = { .i = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) };
+    val.v.ag = level;
 
-    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, prev | ((level & 0x7F) << 7));
+    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, val.i);
 }
 
 void x6200_control_vox_delay_set(uint16_t ms) {
-    uint32_t prev = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) & (~(0xFFF << 14));
+    x6200_vox_t val = { .i = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) };
+    val.v.delay = ms;
 
-    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, prev | ((ms & 0xFFF) << 14));
+    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, val.i);
 }
 
 void x6200_control_vox_gain_set(uint8_t level) {
-    uint32_t prev = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) & (~0x7F);
+    x6200_vox_t val = { .i = x6200_control_get(x6200_voxg_voxag_voxdly_voxe) };
+    val.v.gain = level;
 
-    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, prev | (level & 0x7F));
+    x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, val.i);
 }
 
 /* COMP */
 
 void x6200_control_comp_set(bool on)
 {
-    uint32_t prev = x6200_control_get(x6200_cmplevel_cmpe) & (~(1 << 4));
-    x6200_control_cmd(x6200_cmplevel_cmpe, prev | (on << 4));
-
+    x6200_cmplevel_cmpe_t val = { .i = x6200_control_get(x6200_cmplevel_cmpe) };
+    val.v.on = on;
+    x6200_control_cmd(x6200_cmplevel_cmpe, val.i);
 }
 
 void x6200_control_comp_level_set(x6200_comp_level_t level)
 {
-    uint32_t prev = x6200_control_get(x6200_cmplevel_cmpe) & (~0xf);
-    x6200_control_cmd(x6200_cmplevel_cmpe, prev | (level & 0xf));
+    x6200_cmplevel_cmpe_t val = { .i = x6200_control_get(x6200_cmplevel_cmpe) };
+    val.v.level = level;
+    x6200_control_cmd(x6200_cmplevel_cmpe, val.i);
 }
 
 /* RX EQ */
 void x6200_control_rx_eq_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_rxeq) & (~(1 << 25));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeq) };
+    val.v.on = on;
 
-    x6200_control_cmd(x6200_rxeq, prev | (on << 25));
+    x6200_control_cmd(x6200_rxeq, val.i);
 }
 
 void x6200_control_rx_eq_p1_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeq) & (~0x1F);
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeq) };
+    val.v.p1 = level;
 
-    x6200_control_cmd(x6200_rxeq, prev | (level & 0x1F));
+    x6200_control_cmd(x6200_rxeq, val.i);
 }
 
 void x6200_control_rx_eq_p2_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeq) & (~(0x1F << 5));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeq) };
+    val.v.p2 = level;
 
-    x6200_control_cmd(x6200_rxeq, prev | ((level & 0x1F) << 5));
+    x6200_control_cmd(x6200_rxeq, val.i);
 }
 
 void x6200_control_rx_eq_p3_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeq) & (~(0x1F << 10));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeq) };
+    val.v.p3 = level;
 
-    x6200_control_cmd(x6200_rxeq, prev | ((level & 0x1F) << 10));
+    x6200_control_cmd(x6200_rxeq, val.i);
 }
 
 void x6200_control_rx_eq_p4_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeq) & (~(0x1F << 15));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeq) };
+    val.v.p4 = level;
 
-    x6200_control_cmd(x6200_rxeq, prev | ((level & 0x1F) << 15));
+    x6200_control_cmd(x6200_rxeq, val.i);
 }
 
 void x6200_control_rx_eq_p5_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeq) & (~(0x1F << 20));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeq) };
+    val.v.p5 = level;
 
-    x6200_control_cmd(x6200_rxeq, prev | ((level & 0x1F) << 20));
+    x6200_control_cmd(x6200_rxeq, val.i);
 }
 
 /* RX EQ WFM */
 void x6200_control_rx_eq_wfm_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_rxeqwfm) & (~(1 << 25));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeqwfm) };
+    val.v.on = on;
 
-    x6200_control_cmd(x6200_rxeqwfm, prev | (on << 25));
+    x6200_control_cmd(x6200_rxeqwfm, val.i);
 }
 
 void x6200_control_rx_eq_wfm_p1_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeqwfm) & (~0x1F);
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeqwfm) };
+    val.v.p1 = level;
 
-    x6200_control_cmd(x6200_rxeqwfm, prev | (level & 0x1F));
+    x6200_control_cmd(x6200_rxeqwfm, val.i);
 }
 
 void x6200_control_rx_eq_wfm_p2_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeqwfm) & (~(0x1F << 5));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeqwfm) };
+    val.v.p2 = level;
 
-    x6200_control_cmd(x6200_rxeqwfm, prev | ((level & 0x1F) << 5));
+    x6200_control_cmd(x6200_rxeqwfm, val.i);
 }
 
 void x6200_control_rx_eq_wfm_p3_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeqwfm) & (~(0x1F << 10));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeqwfm) };
+    val.v.p3 = level;
 
-    x6200_control_cmd(x6200_rxeqwfm, prev | ((level & 0x1F) << 10));
+    x6200_control_cmd(x6200_rxeqwfm, val.i);
 }
 
 void x6200_control_rx_eq_wfm_p4_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeqwfm) & (~(0x1F << 15));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeqwfm) };
+    val.v.p4 = level;
 
-    x6200_control_cmd(x6200_rxeqwfm, prev | ((level & 0x1F) << 15));
+    x6200_control_cmd(x6200_rxeqwfm, val.i);
 }
 
 void x6200_control_rx_eq_wfm_p5_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_rxeqwfm) & (~(0x1F << 20));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_rxeqwfm) };
+    val.v.p5 = level;
 
-    x6200_control_cmd(x6200_rxeqwfm, prev | ((level & 0x1F) << 20));
+    x6200_control_cmd(x6200_rxeqwfm, val.i);
 }
 
 /* MIC EQ */
 void x6200_control_mic_eq_set(bool on) {
-    uint32_t prev = x6200_control_get(x6200_miceq) & (~(1 << 25));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_miceq) };
+    val.v.on = on;
 
-    x6200_control_cmd(x6200_miceq, prev | (on << 25));
+    x6200_control_cmd(x6200_miceq, val.i);
 }
 
 void x6200_control_mic_eq_p1_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_miceq) & (~0x1F);
+    x6200_eq_t val = { .i = x6200_control_get(x6200_miceq) };
+    val.v.p1 = level;
 
-    x6200_control_cmd(x6200_miceq, prev | (level & 0x1F));
+    x6200_control_cmd(x6200_miceq, val.i);
 }
 
 void x6200_control_mic_eq_p2_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_miceq) & (~(0x1F << 5));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_miceq) };
+    val.v.p2 = level;
 
-    x6200_control_cmd(x6200_miceq, prev | ((level & 0x1F) << 5));
+    x6200_control_cmd(x6200_miceq, val.i);
 }
 
 void x6200_control_mic_eq_p3_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_miceq) & (~(0x1F << 10));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_miceq) };
+    val.v.p3 = level;
 
-    x6200_control_cmd(x6200_miceq, prev | ((level & 0x1F) << 10));
+    x6200_control_cmd(x6200_miceq, val.i);
 }
 
 void x6200_control_mic_eq_p4_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_miceq) & (~(0x1F << 15));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_miceq) };
+    val.v.p4 = level;
 
-    x6200_control_cmd(x6200_miceq, prev | ((level & 0x1F) << 15));
+    x6200_control_cmd(x6200_miceq, val.i);
 }
 
 void x6200_control_mic_eq_p5_set(int8_t level) {
-    uint32_t prev = x6200_control_get(x6200_miceq) & (~(0x1F << 20));
+    x6200_eq_t val = { .i = x6200_control_get(x6200_miceq) };
+    val.v.p5 = level;
 
-    x6200_control_cmd(x6200_miceq, prev | ((level & 0x1F) << 20));
+    x6200_control_cmd(x6200_miceq, val.i);
 }
 
 /* RIT, XIT */

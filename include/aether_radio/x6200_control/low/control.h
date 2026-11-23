@@ -14,6 +14,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define I2C_REG_T(fields) typedef union { uint32_t i; struct fields v; }
+
 /*
  * MCU command block.
  *
@@ -170,6 +172,126 @@ typedef enum {
     x6200_dnf_auto,
 } x6200_dnf_mode_t;
 
+/* Typed views of the multi-field command words. Field order follows the
+ * little-endian bit layout of the 32-bit word; see x6200_cmd_enum_t. */
+
+I2C_REG_T({
+    uint32_t vfo: 8;        // bits 0..7
+    uint32_t _rsvd_8: 8;    // bits 8..15
+    uint32_t vm: 1;         // bit 16
+    uint32_t _rsvd_17: 15;  // bits 17..31
+}) x6200_vi_vm_t;
+
+I2C_REG_T({
+    uint8_t rfg;            // bits 0..7
+    uint8_t txpwr;          // bits 8..15
+    uint16_t _rsvd_16;      // bits 16..31
+}) x6200_rfg_txpwr_t;
+
+I2C_REG_T({
+    uint8_t ling;           // bits 0..7
+    uint8_t loutg;          // bits 8..15
+    uint8_t imicg;          // bits 16..23
+    uint8_t hmicg;          // bits 24..31
+}) x6200_ling_loutg_imicg_hmicg_t;
+
+I2C_REG_T({
+    uint32_t mic: 2;        // bits 0..1
+    uint32_t ptt_mode: 2;   // bits 2..3
+    uint32_t charger: 1;    // bit 4
+    uint32_t spmode: 1;     // bit 5
+    uint32_t aux_iq_gen: 1; // bit 6
+    uint32_t _rsvd_7: 1;    // bit 7
+    uint32_t sql: 8;        // bits 8..15
+    uint32_t sql_fm: 8;     // bits 16..23
+    uint32_t sql_en: 1;     // bit 24
+    uint32_t _rsvd_25: 7;   // bits 25..31
+}) x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr_t;
+
+I2C_REG_T({
+    uint8_t monilevel;      // bits 0..7
+    uint8_t fft_dec: 4;     // bits 8..11
+    uint8_t fft_zoom_cw: 4; // bits 12..15
+    uint16_t _rsvd_16;      // bits 16..31
+}) x6200_monilevel_fftdec_fftzoomcw_t;
+
+I2C_REG_T({
+    uint32_t speed: 8;      // bits 0..7
+    uint32_t key_mode: 2;   // bits 8..9
+    uint32_t iambic: 2;     // bits 10..11
+    uint32_t cw_tone: 11;   // bits 12..22
+    uint32_t cw_vol: 6;     // bits 23..28
+    uint32_t cw_train: 1;   // bit 29
+    uint32_t _rsvd_30: 2;   // bits 30..31
+}) x6200_ks_km_kimb_cwtone_cwvol_cwtrain_t;
+
+I2C_REG_T({
+    uint16_t qsk_time;      // bits 0..15
+    uint16_t key_ratio;     // bits 16..31
+}) x6200_qsktime_kr_t;
+
+I2C_REG_T({
+    uint32_t centre: 12;    // bits 0..11
+    uint32_t width: 12;     // bits 12..23
+    uint32_t mode: 2;       // bits 24..25
+    uint32_t _rsvd_26: 6;   // bits 26..31
+}) x6200_dnfcnt_dnfwidth_dnfmode_t;
+
+I2C_REG_T({
+    uint32_t knee: 8;       // bits 0..7
+    uint32_t slope: 4;      // bits 8..11
+    uint32_t hang: 1;       // bit 12
+    uint32_t _rsvd_13: 19;  // bits 13..31
+}) x6200_agcknee_agcslope_agchang_t;
+
+I2C_REG_T({
+    uint32_t gain: 7;       // bits 0..6
+    uint32_t ag: 7;         // bits 7..13
+    uint32_t delay: 12;     // bits 14..25
+    uint32_t on: 1;         // bit 26
+    uint32_t _rsvd_27: 5;   // bits 27..31
+}) x6200_vox_t;
+
+I2C_REG_T({
+    uint32_t nr_level: 8;   // bits 0..7
+    uint32_t nb_width: 8;   // bits 8..15
+    uint32_t nb_level: 8;   // bits 16..23
+    uint32_t nre: 1;        // bit 24
+    uint32_t nbe: 1;        // bit 25
+    uint32_t _rsvd_26: 6;   // bits 26..31
+}) x6200_nrthr_nbw_nbthr_nre_nbe_t;
+
+I2C_REG_T({
+    uint32_t level: 4;      // bits 0..3
+    uint32_t on: 1;         // bit 4
+    uint32_t _rsvd_5: 27;   // bits 5..31
+}) x6200_cmplevel_cmpe_t;
+
+I2C_REG_T({
+    uint32_t p1: 5;         // bits 0..4
+    uint32_t p2: 5;         // bits 5..9
+    uint32_t p3: 5;         // bits 10..14
+    uint32_t p4: 5;         // bits 15..19
+    uint32_t p5: 5;         // bits 20..24
+    uint32_t on: 1;         // bit 25
+    uint32_t _rsvd_26: 6;   // bits 26..31
+}) x6200_eq_t;
+
+I2C_REG_T({
+    uint16_t drive;         // bits 0..15
+    uint16_t final;         // bits 16..31
+}) x6200_biasdrive_biasfinal_t;
+
+I2C_REG_T({
+    uint16_t high;          // bits 0..15
+    uint16_t low;           // bits 16..31
+}) x6200_rxfilter_t;
+
+I2C_REG_T({
+    uint16_t low;           // bits 0..15
+    uint16_t high;          // bits 16..31
+}) x6200_ssb_filter_t;
+
 /*
  * Host<->MCU register map (I2C slave 0x72).
  *
@@ -275,3 +397,6 @@ AETHER_X6200CTRL_API void x6200_control_idle();
 AETHER_X6200CTRL_API bool x6200_control_set_band(uint32_t freq);
 AETHER_X6200CTRL_API uint32_t x6200_control_get(x6200_cmd_enum_t cmd);
 AETHER_X6200CTRL_API char* x6200_control_get_fw_version();
+
+AETHER_X6200CTRL_NO_EXPORT void i2c_lock();
+AETHER_X6200CTRL_NO_EXPORT void i2c_unlock();

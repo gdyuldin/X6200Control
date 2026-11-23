@@ -1,0 +1,29 @@
+/*
+ *  SPDX-License-Identifier: LGPL-2.1-or-later
+ *
+ *  Aether Xiegu X6200 Control
+ *
+ *  Copyright (c) 2025 Georgy Dyuldin aka R2RFE
+ */
+
+#pragma once
+
+#include "aether_radio/x6200_control/api.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <sys/types.h>
+
+AETHER_X6200CTRL_API bool x6200_uart_open_fd();
+AETHER_X6200CTRL_API bool x6200_uart_close_fd();
+
+AETHER_X6200CTRL_NO_EXPORT void x6200_uart_lock();
+AETHER_X6200CTRL_NO_EXPORT void x6200_uart_unlock();
+
+AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read(void *buf, size_t nbytes);
+AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read_wait(void *buf, size_t nbytes, int timeout_ms);
+AETHER_X6200CTRL_NO_EXPORT void x6200_uart_flush();
+
+AETHER_X6200CTRL_NO_EXPORT bool x6200_uart_communicate(char *data, size_t data_len,
+                                                       char *answer, size_t answer_len,
+                                                       size_t wait_for_ms);

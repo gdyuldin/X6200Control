@@ -18,6 +18,7 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/time.h>
+#include <pthread.h>
 
 #define REFRASH_TIMEOUT (1 * 1000)
 
@@ -46,6 +47,7 @@ static int i2c_fd = -1;
 static int i2c_addr = 0x72;
 static all_cmd_struct_t all_cmd;
 static uint8_t cur_band = 0;
+static pthread_mutex_t i2c_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static char base_info[129];
 static x6200_calibration_data_t calibration_data;
@@ -97,10 +99,13 @@ static bool send_regs(void *regs, size_t size)
         .nmsgs = 1,
     };
 
+    pthread_mutex_lock(&i2c_mutex);
     if(ioctl(i2c_fd, I2C_RDWR, &packets) < 0) {
         perror("Can't write to i2c");
+        pthread_mutex_unlock(&i2c_mutex);
         return false;
     }
+    pthread_mutex_unlock(&i2c_mutex);
     return true;
 }
 
@@ -131,11 +136,24 @@ static bool get_regs(uint16_t reg, void *buf, uint16_t cnt) {
         .nmsgs     = 2,
     };
 
+    pthread_mutex_lock(&i2c_mutex);
     if(ioctl(i2c_fd, I2C_RDWR, &packets) < 0) {
         perror("Can't read from i2c");
+        pthread_mutex_unlock(&i2c_mutex);
         return false;
     }
+    pthread_mutex_unlock(&i2c_mutex);
     return true;
+}
+
+void i2c_lock()
+{
+    pthread_mutex_lock(&i2c_mutex);
+}
+
+void i2c_unlock()
+{
+    pthread_mutex_unlock(&i2c_mutex);
 }
 
 bool x6200_control_init()
