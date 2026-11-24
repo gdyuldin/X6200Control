@@ -10,6 +10,7 @@
 #pragma once
 
 #include "aether_radio/x6200_control/api.h"
+#include "aether_radio/x6200_control/low/custom_protocol.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -397,6 +398,17 @@ AETHER_X6200CTRL_API void x6200_control_idle();
 AETHER_X6200CTRL_API bool x6200_control_set_band(uint32_t freq);
 AETHER_X6200CTRL_API uint32_t x6200_control_get(x6200_cmd_enum_t cmd);
 AETHER_X6200CTRL_API char* x6200_control_get_fw_version();
+
+/*
+ * Custom audio stream: capability discovery and enabling over the extended
+ * I2C page. Discovery never changes firmware state and is safe on an OEM
+ * image (it then reports "not supported"). Enabling is one-way per boot and
+ * also switches the flow decoder to the custom COBS framing.
+ */
+AETHER_X6200CTRL_API bool x6200_control_custom_discover(x6200_custom_caps_t *caps);
+AETHER_X6200CTRL_API bool x6200_control_custom_enable(const x6200_custom_caps_t *caps,
+                                                      uint32_t routes);
+AETHER_X6200CTRL_API bool x6200_control_custom_set_routes(uint32_t routes);
 
 AETHER_X6200CTRL_NO_EXPORT void i2c_lock();
 AETHER_X6200CTRL_NO_EXPORT void i2c_unlock();

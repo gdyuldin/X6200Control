@@ -50,6 +50,7 @@ int main(int argc, char **argv)
 
     x6200_fw_upgrade_wait();
 
+    x6200_control_init();
     printf("Version after: %s\n", x6200_control_get_fw_version());
     return 0;
 }

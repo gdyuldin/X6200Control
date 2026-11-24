@@ -9,6 +9,7 @@
 
 #define _GNU_SOURCE
 #include "aether_radio/x6200_control/low/flow.h"
+#include "aether_radio/x6200_control/low/cobs.h"
 #include "aether_radio/x6200_control/low/crc32.h"
 #include "aether_radio/x6200_control/low/uart.h"
 
@@ -16,9 +17,10 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
-/* SLIP framing used by the MCU (see slip_encode_frame @ 0x080459b4):
+/* SLIP framing used by the default MCU stream (see slip_encode_frame):
  *   0xC0            -> 0xDB 0xDC
  *   0xDB            -> 0xDB 0xDD
  *   frame terminator -> 0xC0
@@ -29,22 +31,86 @@
 #define SLIP_ESC_END 0xDC
 #define SLIP_ESC_ESC 0xDD
 
-#define FLOW_ENCODED_MAX (sizeof(x6200_flow_t) * 2 + 1)
-#define BUF_SIZE (FLOW_ENCODED_MAX + sizeof(x6200_flow_t))
+#define FLOW_READ_TIMEOUT_MS 50
+#define CUSTOM_ENTER_TIMEOUT_MS 1000
+
+#define STREAM_BUF_SIZE (X6200_CUSTOM_MAX_ENCODED(X6200_CUSTOM_MAX_PAYLOAD) + sizeof(x6200_flow_t))
 
 static uint8_t *buf = NULL;
 static uint8_t *buf_write = NULL;
 
+static uint8_t *frame_buf = NULL;
+static uint8_t tx_frame[X6200_CUSTOM_MAX_PAYLOAD];
+static uint8_t tx_encoded[X6200_CUSTOM_MAX_ENCODED(X6200_CUSTOM_MAX_PAYLOAD)];
+
+static uint8_t telem_buf[sizeof(x6200_flow_t)] __attribute__((aligned(4)));
+static size_t telem_next_off = 0;
+static uint8_t telem_frame_id = 0;
+static bool telem_active = false;
+
+static bool custom_mode = false;
+static bool custom_ready = false;
+static uint32_t custom_routes = 0;
+static uint32_t frame_samples = 0;
+static uint8_t tx_seq_play = 0;
+static uint8_t tx_seq_txin = 0;
+
+static x6200_audio_callback_t audio_cb = NULL;
+static void *audio_user = NULL;
+
 static uint32_t prev_hkey = 0;
 
 static const uint32_t magic = 0xAA5555AA;
+
+static void stream_consume(const uint8_t *read_ptr)
+{
+    size_t tail = (size_t)(buf_write - read_ptr);
+    if (tail > 0)
+        memmove(buf, read_ptr, tail);
+    buf_write = buf + tail;
+}
+
+static void stream_make_room(void)
+{
+    size_t space = (size_t)(buf + STREAM_BUF_SIZE - buf_write);
+    if (space >= sizeof(x6200_flow_t))
+        return;
+
+    size_t used = (size_t)(buf_write - buf);
+    size_t shift = sizeof(x6200_flow_t) - space;
+
+    if (shift >= used) {
+        buf_write = buf;
+        return;
+    }
+
+    memmove(buf, buf + shift, used - shift);
+    buf_write -= shift;
+}
+
+static long elapsed_ms_since(const struct timespec *start)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - start->tv_sec) * 1000 + (now.tv_nsec - start->tv_nsec) / 1000000;
+}
 
 bool x6200_flow_init()
 {
     if (!x6200_uart_open_fd()) {
         return false;
     }
-    buf = malloc(BUF_SIZE);
+
+    buf = malloc(STREAM_BUF_SIZE);
+    frame_buf = malloc(X6200_CUSTOM_MAX_PAYLOAD);
+    if (buf == NULL || frame_buf == NULL) {
+        free(buf);
+        free(frame_buf);
+        buf = NULL;
+        frame_buf = NULL;
+        return false;
+    }
+
     buf_write = buf;
 
     return true;
@@ -53,6 +119,7 @@ bool x6200_flow_init()
 AETHER_X6200CTRL_API bool x6200_flow_restart() {
     x6200_uart_close_fd();
     buf_write = buf;
+    telem_active = false;
 
     usleep(10000);
 
@@ -146,35 +213,230 @@ static bool flow_check(x6200_flow_t *pack)
         }
     }
 
-    if (read_ptr < buf_write) {
-        uint16_t tail_len = buf_write - read_ptr;
-        memmove(buf, read_ptr, tail_len);
-        buf_write = buf + tail_len;
-    } else {
-        buf_write = buf;
+    stream_consume(read_ptr);
+
+    return result;
+}
+
+static bool custom_telemetry_valid(x6200_flow_t *pack)
+{
+    x6200_flow_t *cand = (x6200_flow_t *)telem_buf;
+
+    if (cand->magic != magic)
+        return false;
+
+    uint32_t crc = calc_crc32((const uint32_t *)telem_buf, sizeof(x6200_flow_t) / 4 - 1);
+    if (cand->crc != crc)
+        return false;
+
+    memcpy((void *)pack, (void *)telem_buf, sizeof(x6200_flow_t));
+
+    return true;
+}
+
+static bool telemetry_chunk(const uint8_t *payload, size_t len, x6200_flow_t *pack)
+{
+    if (len < X6200_TELEM_CHUNK_HEADER)
+        return false;
+
+    uint8_t id = payload[1];
+    uint16_t off = (uint16_t)payload[2] | ((uint16_t)payload[3] << 8);
+    size_t data_len = len - X6200_TELEM_CHUNK_HEADER;
+    const uint8_t *data = payload + X6200_TELEM_CHUNK_HEADER;
+
+    if (off == 0) {
+        telem_frame_id = id;
+        telem_next_off = 0;
+        telem_active = true;
+    } else if (!telem_active || id != telem_frame_id || off != telem_next_off) {
+        telem_active = false;
+        return false;
     }
+
+    if ((size_t)off + data_len > sizeof(x6200_flow_t)) {
+        telem_active = false;
+        return false;
+    }
+
+    memcpy(telem_buf + off, data, data_len);
+    telem_next_off = (size_t)off + data_len;
+
+    if (telem_next_off != sizeof(x6200_flow_t))
+        return false;
+
+    telem_active = false;
+
+    return custom_telemetry_valid(pack);
+}
+
+static bool custom_dispatch(const uint8_t *payload, size_t len, x6200_flow_t *pack)
+{
+    switch (payload[0]) {
+    case X6200_FRAME_DEMOD:
+    case X6200_FRAME_MIC: {
+        size_t expected = 2 + 2 * (size_t)frame_samples;
+        if (!custom_ready || len != expected)
+            return false;
+
+        if (audio_cb != NULL) {
+            x6200_audio_route_t route = payload[0] == X6200_FRAME_DEMOD
+                                            ? X6200_ROUTE_DEMOD
+                                            : X6200_ROUTE_MIC;
+            audio_cb(route, payload[1], (const int16_t *)(payload + 2), frame_samples, audio_user);
+        }
+        return false;
+    }
+
+    case X6200_FRAME_TELEM_CHUNK:
+        return telemetry_chunk(payload, len, pack);
+
+    default:
+        return false;
+    }
+}
+
+static bool custom_check(x6200_flow_t *pack)
+{
+    const uint8_t *read_ptr = buf;
+    bool result = false;
+
+    while (read_ptr < buf_write) {
+        uint8_t *end = memchr(read_ptr, 0x00, (size_t)(buf_write - read_ptr));
+        if (end == NULL)
+            break;
+
+        size_t enc_len = (size_t)(end - read_ptr);
+        ssize_t len = x6200_cobs_decode(read_ptr, enc_len, frame_buf, X6200_CUSTOM_MAX_PAYLOAD);
+
+        read_ptr = end + 1;
+
+        if (len <= 0)
+            continue;
+
+        if (custom_dispatch(frame_buf, (size_t)len, pack)) {
+            result = true;
+            custom_ready = true;
+        }
+    }
+
+    stream_consume(read_ptr);
+
     return result;
 }
 
 bool x6200_flow_read(x6200_flow_t *pack)
 {
-    size_t buf_space = buf + BUF_SIZE - buf_write;
-    size_t buf_used = buf_write - buf;
-    if (buf_space < sizeof(x6200_flow_t)) {
-        size_t shift = sizeof(x6200_flow_t) - buf_space;
-        memmove(buf, buf + shift, buf_used - shift);
-        buf_write -= shift;
-    }
+    if (buf == NULL || pack == NULL)
+        return false;
 
-    ssize_t res = x6200_uart_read_wait(buf_write, sizeof(x6200_flow_t), 50);
+    stream_make_room();
 
-    if (res > 0) {
+    size_t space = (size_t)(buf + STREAM_BUF_SIZE - buf_write);
+    ssize_t res = x6200_uart_read_some(buf_write, space, FLOW_READ_TIMEOUT_MS);
+
+    if (res <= 0)
+        return false;
+
+    buf_write += res;
+
+    return custom_mode ? custom_check(pack) : flow_check(pack);
+}
+
+void x6200_flow_set_audio_callback(x6200_audio_callback_t cb, void *user)
+{
+    audio_cb = cb;
+    audio_user = user;
+}
+
+void x6200_flow_set_routes(uint32_t routes)
+{
+    custom_routes = routes;
+}
+
+bool x6200_flow_is_custom(void)
+{
+    return custom_mode;
+}
+
+uint32_t x6200_flow_frame_samples(void)
+{
+    return frame_samples;
+}
+
+bool x6200_flow_enter_custom(const x6200_custom_caps_t *caps, uint32_t routes)
+{
+    if (caps == NULL || buf == NULL || frame_buf == NULL)
+        return false;
+    if (caps->audio_frame_samples == 0 ||
+        caps->audio_frame_samples > (X6200_CUSTOM_MAX_PAYLOAD - 2) / 2)
+        return false;
+
+    frame_samples = caps->audio_frame_samples;
+    custom_routes = routes;
+    custom_ready = false;
+    custom_mode = true;
+    telem_active = false;
+    tx_seq_play = 0;
+    tx_seq_txin = 0;
+    buf_write = buf;
+
+    x6200_flow_t scratch;
+    bool ready = false;
+
+    struct timespec start;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    while (!ready) {
+        if (elapsed_ms_since(&start) >= CUSTOM_ENTER_TIMEOUT_MS)
+            break;
+
+        stream_make_room();
+        size_t space = (size_t)(buf + STREAM_BUF_SIZE - buf_write);
+        ssize_t res = x6200_uart_read_some(buf_write, space, FLOW_READ_TIMEOUT_MS);
+        if (res <= 0)
+            continue;
+
         buf_write += res;
-
-        if ((buf_write - buf) > sizeof(x6200_flow_t)) {
-            return flow_check(pack);
-        }
+        ready = custom_check(&scratch);
     }
 
-    return false;
+    if (!ready) {
+        custom_mode = false;
+        buf_write = buf;
+        return false;
+    }
+
+    custom_ready = true;
+
+    return true;
+}
+
+bool x6200_flow_send_audio(x6200_audio_route_t route, const int16_t *samples, size_t count)
+{
+    if (!custom_mode || !custom_ready || samples == NULL)
+        return false;
+    if (route != X6200_ROUTE_PLAY && route != X6200_ROUTE_TXIN)
+        return false;
+    if ((custom_routes & (uint32_t)route) == 0)
+        return false;
+    if (count != frame_samples)
+        return false;
+
+    size_t payload_len = 2 + 2 * count;
+    if (payload_len > X6200_CUSTOM_MAX_PAYLOAD)
+        return false;
+
+    if (route == X6200_ROUTE_PLAY) {
+        tx_frame[0] = X6200_FRAME_PLAY;
+        tx_frame[1] = tx_seq_play++;
+    } else {
+        tx_frame[0] = X6200_FRAME_TXIN;
+        tx_frame[1] = tx_seq_txin++;
+    }
+    memcpy(tx_frame + 2, samples, 2 * count);
+
+    size_t enc_len = x6200_cobs_encode(tx_frame, payload_len, tx_encoded);
+    tx_encoded[enc_len++] = 0x00;
+
+    return x6200_uart_write_all(tx_encoded, enc_len);
 }

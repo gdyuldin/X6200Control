@@ -10,8 +10,10 @@
 #pragma once
 
 #include "aether_radio/x6200_control/api.h"
+#include "aether_radio/x6200_control/low/custom_protocol.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define X6200_HKEY_SPCH     0xC1
@@ -95,3 +97,22 @@ AETHER_X6200CTRL_API bool x6200_flow_init();
 
 AETHER_X6200CTRL_API bool x6200_flow_restart();
 AETHER_X6200CTRL_API bool x6200_flow_read(x6200_flow_t *pack);
+
+/*
+ * Custom audio stream (COBS framing). Entering is one-way per firmware boot:
+ * x6200_flow_enter_custom() switches the decoder and blocks until the first
+ * telemetry packet in the custom framing has been reassembled.
+ *
+ * The callback receives samples that are only valid for the duration of the
+ * call, so a consumer that needs them later must copy them.
+ */
+typedef void (*x6200_audio_callback_t)(x6200_audio_route_t route, uint8_t seq,
+                                       const int16_t *samples, size_t count, void *user);
+
+AETHER_X6200CTRL_API void x6200_flow_set_audio_callback(x6200_audio_callback_t cb, void *user);
+AETHER_X6200CTRL_API bool x6200_flow_enter_custom(const x6200_custom_caps_t *caps, uint32_t routes);
+AETHER_X6200CTRL_API void x6200_flow_set_routes(uint32_t routes);
+AETHER_X6200CTRL_API bool x6200_flow_is_custom(void);
+AETHER_X6200CTRL_API uint32_t x6200_flow_frame_samples(void);
+AETHER_X6200CTRL_API bool x6200_flow_send_audio(x6200_audio_route_t route,
+                                                const int16_t *samples, size_t count);

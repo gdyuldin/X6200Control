@@ -37,8 +37,8 @@ bool x6200_uart_open_fd()
 
     tcgetattr(uart_fd, &attr);
 
-    cfsetispeed(&attr, B1152000);
-    cfsetospeed(&attr, B1152000);
+    cfsetispeed(&attr, B1500000);
+    cfsetospeed(&attr, B1500000);
 
     cfmakeraw(&attr);
 
@@ -145,6 +145,58 @@ ssize_t x6200_uart_read_wait(void *buf, size_t nbytes, int timeout_ms)
     }
 
     return (ssize_t)total_read;
+}
+
+ssize_t x6200_uart_read_some(void *buf, size_t nbytes, int timeout_ms)
+{
+    if (nbytes == 0 || is_suspended)
+        return 0;
+
+    struct epoll_event event;
+    int n = epoll_wait(epoll_fd, &event, 1, timeout_ms);
+    if (n <= 0)
+        return 0;
+
+    x6200_uart_lock();
+    ssize_t res = read(uart_fd, buf, nbytes);
+    x6200_uart_unlock();
+
+    if (res < 0 && (errno == EAGAIN || errno == EINTR))
+        return 0;
+
+    return res;
+}
+
+bool x6200_uart_write_all(const void *buf, size_t nbytes)
+{
+    if (uart_fd < 0)
+        return false;
+
+    const uint8_t *p = buf;
+    int stalls = 0;
+
+    while (nbytes > 0) {
+        x6200_uart_lock();
+        ssize_t res = write(uart_fd, p, nbytes);
+        x6200_uart_unlock();
+
+        if (res < 0) {
+            if (errno == EAGAIN || errno == EINTR) {
+                /* Bound the wait so a dead link does not block the audio path forever. */
+                if (++stalls > 2000)
+                    return false;
+                usleep(50);
+                continue;
+            }
+            return false;
+        }
+
+        stalls = 0;
+        p += res;
+        nbytes -= (size_t)res;
+    }
+
+    return true;
 }
 
 void x6200_uart_flush()

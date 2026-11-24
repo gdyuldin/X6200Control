@@ -14,26 +14,30 @@
 #include <aether_radio/x6200_control/low/flow.h>
 #include <aether_radio/x6200_control/low/gpio.h>
 
-#include <liquid/liquid.h>
-
 static          x6200_flow_t pack;
-unsigned int    nfft    = 100;
-unsigned int    buf_len = 512;
 
 int main() {
     if (!x6200_flow_init())
         return 1;
 
-    asgramcf q = asgramcf_create(nfft);
-
-    asgramcf_set_scale  (q, -80.0f, 5.0f);
-    asgramcf_set_display(q, "...++++###");
-
     while (true) {
         if (x6200_flow_read(&pack))
         {
-            asgramcf_write(q, pack.samples, buf_len);
-            asgramcf_print(q);
+            for (size_t i = 0; i < 512; i+=8)
+            {
+                switch (pack.samples[i])
+                {
+                case 0 ... 10:
+                    printf(".");
+                    break;
+
+                default:
+                    printf("#");
+                    break;
+                }
+            }
+            printf("\n");
+
         }
     }
 }

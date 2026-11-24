@@ -87,6 +87,7 @@ target_link_libraries(aether_x6200_control PRIVATE
 # Code for the library
 add_subdirectory(include)
 add_subdirectory(src)
+add_subdirectory(examples)
 
 # Install and packaging code
 include(cmake/installation.cmake)

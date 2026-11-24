@@ -8,7 +8,9 @@
  */
 
 #include "aether_radio/x6200_control/low/control.h"
+#include "aether_radio/x6200_control/low/flow.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/i2c-dev.h>
 #include <linux/i2c.h>
@@ -78,6 +80,29 @@ static void i2c_close()
     i2c_fd = -1;
 }
 
+static bool i2c_comm(struct i2c_rdwr_ioctl_data *packets) {
+    bool success = false;
+    pthread_mutex_lock(&i2c_mutex);
+    for (size_t attempt = 0; attempt < 3; attempt++) {
+        if(ioctl(i2c_fd, I2C_RDWR, packets) >= 0) {
+            success = true;
+            break;
+        }
+        if (errno == ENXIO || errno == EREMOTEIO) {
+            usleep(300);
+            continue;
+        }
+        perror("Can't communicate with i2c");
+        break;
+    }
+    pthread_mutex_unlock(&i2c_mutex);
+
+    if (!success) {
+        printf("I2C communicate exceed attempts\n");
+    }
+    return success;
+}
+
 /* Write `size` bytes to the MCU. The first two bytes of `regs` are the
  * big-endian register address (e.g. {0xf0,0x00} = 0xf000 calibration block). */
 static bool send_regs(void *regs, size_t size)
@@ -99,14 +124,7 @@ static bool send_regs(void *regs, size_t size)
         .nmsgs = 1,
     };
 
-    pthread_mutex_lock(&i2c_mutex);
-    if(ioctl(i2c_fd, I2C_RDWR, &packets) < 0) {
-        perror("Can't write to i2c");
-        pthread_mutex_unlock(&i2c_mutex);
-        return false;
-    }
-    pthread_mutex_unlock(&i2c_mutex);
-    return true;
+    return i2c_comm(&packets);
 }
 
 /* Read `cnt` bytes starting at register `reg` (write address, then repeated-start read). */
@@ -136,14 +154,7 @@ static bool get_regs(uint16_t reg, void *buf, uint16_t cnt) {
         .nmsgs     = 2,
     };
 
-    pthread_mutex_lock(&i2c_mutex);
-    if(ioctl(i2c_fd, I2C_RDWR, &packets) < 0) {
-        perror("Can't read from i2c");
-        pthread_mutex_unlock(&i2c_mutex);
-        return false;
-    }
-    pthread_mutex_unlock(&i2c_mutex);
-    return true;
+    return i2c_comm(&packets);
 }
 
 void i2c_lock()
@@ -165,7 +176,9 @@ bool x6200_control_init()
 
     // Wait for the MCU/baseband to signal "ready" (register 0x2000).
     uint8_t val;
-    while (true) {
+    uint8_t retries = 5;
+    bool success = false;
+    for (size_t attempts = 0; attempts < 5; attempts++) {
         if (!get_regs(X6200_REG_READY, &val, 1)) {
             printf("Can't connect BASE, retry after 1s\n");
             usleep(1000000);
@@ -173,8 +186,13 @@ bool x6200_control_init()
             printf("BASE is not ready, retry after 1s\n");
             usleep(1000000);
         } else {
+            success = true;
             break;
         }
+    }
+
+    if (!success) {
+        return false;
     }
 
     // BASE/FPGA info: 129 bytes, ver1@+1, ver2@+0x21, fw_version@+0x41, fw_date@+0x61.
@@ -192,55 +210,6 @@ bool x6200_control_init()
         printf("Can't read BASE calibration data\n");
         return false;
     }
-
-    // // Reference command sequence captured from the vendor application:
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_freq, 0x00d81080);
-    // x6200_control_cmd(x6200_vfoa_mode, 0x00000006);
-    // x6200_control_cmd(x6200_vfoa_agc, 0x00000003);
-    // x6200_control_cmd(x6200_vfoa_pre, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_att, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_freq, 0x006b9310);
-    // x6200_control_cmd(x6200_vfob_mode, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_agc, 0x00000003);
-    // x6200_control_cmd(x6200_vfob_pre, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_att, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000001);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_filter_ssb, 0x00960b22);
-    // x6200_control_cmd(x6200_filter_cw, 0xff0600fa);
-    // x6200_control_cmd(x6200_filter_am, 0xee6c1194);
-    // x6200_control_cmd(x6200_filter_nfm, 0xe2b41d4c);
-    // x6200_control_cmd(x6200_filter_wfm, 0xe0c01f40);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_freq, 0x00d81080);
-    // x6200_control_cmd(x6200_vfoa_mode, 0x00000006);
-    // x6200_control_cmd(x6200_vfoa_agc, 0x00000003);
-    // x6200_control_cmd(x6200_vfoa_pre, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_att, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_freq, 0x006b9310);
-    // x6200_control_cmd(x6200_vfob_mode, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_agc, 0x00000003);
-    // x6200_control_cmd(x6200_vfob_pre, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_att, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000001);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_filter_ssb, 0x00960b22);
-    // x6200_control_cmd(x6200_filter_cw, 0xff0600fa);
-    // x6200_control_cmd(x6200_filter_am, 0xee6c1194);
-    // x6200_control_cmd(x6200_filter_nfm, 0xe2b41d4c);
-    // x6200_control_cmd(x6200_filter_wfm, 0xe0c01f40);
 
     // Write calib data back to the MCU RAM copy (register 0xf000). This does
     // NOT persist: send X6200_HOST_CMD_SAVE_CALIB (0x8005) to store to EEPROM.
@@ -272,182 +241,18 @@ bool x6200_control_init()
         return false;
     }
 
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_freq, 0x00d81080);
-    // x6200_control_cmd(x6200_vfoa_mode, 0x00000006);
-    // x6200_control_cmd(x6200_vfoa_agc, 0x00000003);
-    // x6200_control_cmd(x6200_atu_network, 0x00000000);
-    // x6200_control_cmd(x6200_rxfilter, 0xee6c1194);
-    // x6200_control_cmd(x6200_filter_am, 0xee6c1194);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_freq, 0x00d81080);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_agc, 0x00000003);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_att, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_pre, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfoa_mode, 0x00000006);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_freq, 0x006b9310);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_agc, 0x00000003);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_att, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_pre, 0x00000000);
-    // x6200_control_cmd(x6200_vi_vm, 0x00000000);
-    // x6200_control_cmd(x6200_vfob_mode, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00000000);
-    // x6200_control_cmd(x6200_sple_atue_trx, 0x00001000);
-    // x6200_control_cmd(x6200_rxvol, 0x00000030);
-    // x6200_control_cmd(x6200_rfg_txpwr, 0x00000064);
-    // x6200_control_cmd(x6200_rfg_txpwr, 0x00003264);
-    // x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, 0x0000000a);
-    // x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, 0x00000a0a);
-    // x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, 0x001e0a0a);
-    // x6200_control_cmd(x6200_ling_loutg_imicg_hmicg, 0x0f1e0a0a);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000002);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000002);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000012);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000032);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000032);
-    // x6200_control_cmd(x6200_micsel_pttmode_chge_spmode_auxiqgen_sqlthr, 0x00000032);
-    // x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, 0x00000032);
-    // x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, 0x00000032);
-    // x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, 0x00190032);
-    // x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, 0x00190032);
-    // x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, 0x00000032);
-    // x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, 0x00000a32);
-    // x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, 0x000a0a32);
-    // x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, 0x000a0a32);
-    // x6200_control_cmd(x6200_nrthr_nbw_nbthr_nre_nbe, 0x000a0a32);
-    // x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfe, 0x000003e8);
-    // x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfe, 0x000323e8);
-    // x6200_control_cmd(x6200_dnfcnt_dnfwidth_dnfe, 0x000323e8);
-    // x6200_control_cmd(x6200_cmplevel_cmpe, 0x00000000);
-    // x6200_control_cmd(x6200_cmplevel_cmpe, 0x00000000);
-    // x6200_control_cmd(x6200_agcknee_agcslope_agchang, 0x000000e2);
-    // x6200_control_cmd(x6200_agcknee_agcslope_agchang, 0x000004e2);
-    // x6200_control_cmd(x6200_agcknee_agcslope_agchang, 0x000004e2);
-    // x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, 0x0000001e);
-    // x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, 0x0000000f);
-    // x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, 0x0000010f);
-    // x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, 0x0000050f);
-    // x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, 0x0025850f);
-    // x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, 0x1625850f);
-    // x6200_control_cmd(x6200_ks_km_kimb_cwtone_cwvol_cwtrain, 0x3625850f);
-    // x6200_control_cmd(x6200_reg_32, 0x00000000);
-    // x6200_control_cmd(x6200_reg_32, 0x0000000a);
-    // x6200_control_cmd(x6200_qsktime_kr, 0x00000064);
-    // x6200_control_cmd(x6200_qsktime_kr, 0x001e0064);
-    // x6200_control_cmd(x6200_biasdrive_biasfinal, 0x00000d20);
-    // x6200_control_cmd(x6200_biasdrive_biasfinal, 0x0eec0d20);
-    // x6200_control_cmd(x6200_rit, 0x00000000);
-    // x6200_control_cmd(x6200_xit, 0x00000000);
-    // x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, 0x0000021e);
-    // x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, 0x0000121e);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-
-
-    // 0bb8 - 3000, 012c - 300
-    all_cmd.arg[x6200_filter_ssb] = 0xb80b2c01;
-    all_cmd.arg[x6200_filter_ssb_2] = 0xb80b2c01;
-    // 0320 - 800
-    all_cmd.arg[x6200_filter_cw] = 0x2003fce0;
-    // 1707 - 6000
-    all_cmd.arg[x6200_filter_am] = 0x7017e890;
-    // 2328 - 9000
-    all_cmd.arg[x6200_filter_nfm] = 0x2823dcd8;
-    // 3e80 - 16000
-    all_cmd.arg[x6200_filter_wfm] = 0x803ec180;
-
-    // Example calibration dump reported by the MCU on host cmd 0x8003. The
-    // numeric values are per-unit data; the field mapping is what matters:
-    //   "160m 1800000  - 2000000"      -> calibration_data.bands[0]  (lo / hi)
-    //   "80m  3500000  - 4000000"      -> calibration_data.bands[1]
-    //   "60m  5332000  - 5405000"      -> calibration_data.bands[2]
-    //   "40m  7000000  - 7300000"      -> calibration_data.bands[3]
-    //   "30m  10100000 - 10150000"     -> calibration_data.bands[4]
-    //   "20m  14000000 - 14350000"     -> calibration_data.bands[5]
-    //   "17m  18068000 - 18168000"     -> calibration_data.bands[6]
-    //   "15m  21000000 - 21450000"     -> calibration_data.bands[7]
-    //   "12m  24890000 - 24990000"     -> calibration_data.bands[8]
-    //   "10m  28000000 - 29700000"     -> calibration_data.bands[9]
-    //   "6m   50000000 - 54000000"     -> calibration_data.bands[10]
-    //   "FullBandTx: 0"                -> calibration_data.fullband_txe
-    //   "Bias drive: 3360"             -> calibration_data.bias_drive
-    //   "Bias final: 3820"             -> calibration_data.bias_final
-    //   "S-Meter offset: 30"           -> calibration_data.smeter_offset_hf
-    //
-    // Host command mapping (see docs/mcu-protocol.md):
-    //   0x8003 update/dump calibration, 0x8005 save to EEPROM,
-    //   0x8004 start ATU tuning, 0x8002 reset AGC.
-
-    // x6200_control_cmd(x6200_miceq, 0x00000000);
-    // x6200_control_cmd(x6200_rxeqwfm, 0x00000000);
-    // x6200_control_cmd(x6200_rxeq, 0x00000000);
-    // x6200_control_cmd(x6200_cmplevel_cmpe, 0x00000000);
-    // x6200_control_cmd(x6200_reg_32, 0x0000000a);
-    // x6200_control_cmd(x6200_voxg_voxag_voxdly_voxe, 0x00190032);
-
-    // x6200_control_cmd(x6200_vi_vm, 0);
-    // x6200_control_cmd(x6200_vi_vm, 1);
-    // x6200_control_cmd(x6200_vi_vm, 0);
-    // x6200_control_cmd(x6200_filter_ssb, 0xb80b2c01);
-    // x6200_control_cmd(x6200_filter_ssb_2, 0xb80b2c01);
-    // x6200_control_cmd(x6200_filter_cw, 0x2003fce0);
-    // x6200_control_cmd(x6200_filter_am, 0xee6c1194);
-    // x6200_control_cmd(x6200_filter_nfm, 0xe2b41d4c);
-    // x6200_control_cmd(x6200_filter_wfm, 0xe0c01f40);
-
-
-    all_cmd.arg[x6200_vfoa_ham_band] = 0;
-    all_cmd.arg[x6200_vfoa_freq] = 14074000;
+    all_cmd.arg[x6200_vfoa_freq] = 14100000;
     all_cmd.arg[x6200_vfoa_mode] = x6200_mode_usb;
     all_cmd.arg[x6200_vfoa_agc] = x6200_agc_auto;
 
-    all_cmd.arg[x6200_vfob_ham_band] = 0;
-    all_cmd.arg[x6200_vfob_freq] = 14074000;
-    all_cmd.arg[x6200_vfob_mode] = x6200_mode_usb;
+    all_cmd.arg[x6200_vfob_freq] = 14200000;
+    all_cmd.arg[x6200_vfob_mode] = x6200_mode_lsb;
     all_cmd.arg[x6200_vfob_agc] = x6200_agc_auto;
 
-    // all_cmd.arg[x6200_sple_atue_trx] = 0x00001000;
-
-    // all_cmd.arg[x6200_reg_32] = 0x0000000a;
-    all_cmd.arg[x6200_rxvol] = 0;
-    all_cmd.arg[x6200_rfg_txpwr] = (10 << 8) | 64;
-
-    // all_cmd.arg[x6200_agcknee_agcslope_agchang] = 0x000006C4;
-    // all_cmd.arg[x6200_agctime] = 500;
-
-    // all_cmd.arg[x6200_filter1_low] = (uint32_t) 50.0f;
-    // all_cmd.arg[x6200_filter1_high] = (uint32_t) 2950.0;
-    // all_cmd.arg[x6200_filter2_low] = (uint32_t) 50.0f;
-    // all_cmd.arg[x6200_filter2_high] = (uint32_t) 2950.0f;
-
-    // all_cmd.arg[x6200_pwrsync] = 2000000;
-    // all_cmd.arg[x6200_last] = 0x100001;
+    all_cmd.arg[x6200_vi_vm] = (x6200_vi_vm_t){ .v={ .vfo=0 } }.i;
+    all_cmd.arg[x6200_rxfilter] = (x6200_rxfilter_t){ .v={.low=150, .high=2900} }.i;
+    all_cmd.arg[x6200_rxvol] = 5;
+    all_cmd.arg[x6200_rfg_txpwr] = (x6200_rfg_txpwr_t){ .v={.rfg=100, .txpwr=5} }.i;
 
     if (!send_regs(&all_cmd, sizeof(all_cmd))) {
         printf("Can't write data to BASE\n");
@@ -584,4 +389,88 @@ bool x6200_control_set_band(uint32_t freq)
         return true;
     }
     return false;
+}
+
+/* Extended I2C page: the custom audio stream capabilities and commands. */
+
+static bool write_reg_block(uint16_t reg, const void *data, uint16_t len)
+{
+    uint8_t buf[2 + X6200_EXT_MAGIC_LEN];
+
+    if (len > X6200_EXT_MAGIC_LEN)
+        return false;
+
+    buf[0] = (uint8_t)(reg >> 8);
+    buf[1] = (uint8_t)(reg & 0xFF);
+    memcpy(buf + 2, data, len);
+
+    return send_regs(buf, (size_t)len + 2);
+}
+
+static bool ext_open_page(void)
+{
+    return write_reg_block(X6200_EXT_MAGIC_ADDR, X6200_EXT_MAGIC, X6200_EXT_MAGIC_LEN);
+}
+
+static bool ext_write_word(uint16_t reg, uint32_t value)
+{
+    return write_reg_block(reg, &value, sizeof(value));
+}
+
+bool x6200_control_custom_discover(x6200_custom_caps_t *caps)
+{
+    if (caps == NULL)
+        return false;
+
+    uint32_t raw[4];
+
+    if (!get_regs(X6200_EXT_CAPS_ADDR, raw, sizeof(raw)))
+        return false;
+
+    caps->layout_version = raw[0];
+    caps->capabilities = raw[1];
+    caps->audio_sample_rate = raw[2];
+    caps->audio_frame_samples = raw[3];
+
+    if (caps->layout_version != X6200_CUSTOM_LAYOUT_VERSION)
+        return false;
+    if ((caps->capabilities & X6200_CUSTOM_CAP_STREAM) == 0)
+        return false;
+    if (caps->audio_sample_rate == 0 || caps->audio_frame_samples == 0)
+        return false;
+
+    return true;
+}
+
+bool x6200_control_custom_set_routes(uint32_t routes)
+{
+    if (routes == X6200_EXT_WORD_NOT_SENT)
+        return false;
+
+    if (!ext_open_page())
+        return false;
+    if (!ext_write_word(X6200_EXT_CMD_SET_AUDIO, routes))
+        return false;
+
+    x6200_flow_set_routes(routes);
+
+    return true;
+}
+
+bool x6200_control_custom_enable(const x6200_custom_caps_t *caps, uint32_t routes)
+{
+    if (caps == NULL)
+        return false;
+    if (routes != 0 && (caps->capabilities & X6200_CUSTOM_CAP_AUDIO) == 0)
+        return false;
+
+    if (!ext_open_page())
+        return false;
+    if (!ext_write_word(X6200_EXT_CMD_SET_STREAM, 1))
+        return false;
+
+    if (!x6200_flow_enter_custom(caps, routes))
+        return false;
+
+    return x6200_control_custom_set_routes(routes);
 }

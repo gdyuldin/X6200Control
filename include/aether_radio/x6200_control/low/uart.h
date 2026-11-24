@@ -27,6 +27,12 @@ AETHER_X6200CTRL_NO_EXPORT void x6200_uart_set_suspended(bool on);
 
 AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read(void *buf, size_t nbytes);
 AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read_wait(void *buf, size_t nbytes, int timeout_ms);
+
+/* Returns after the first read once data is available, so a streaming decoder
+ * does not have to wait for a fixed byte count. */
+AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read_some(void *buf, size_t nbytes, int timeout_ms);
+
+AETHER_X6200CTRL_NO_EXPORT bool x6200_uart_write_all(const void *buf, size_t nbytes);
 AETHER_X6200CTRL_NO_EXPORT void x6200_uart_flush();
 
 AETHER_X6200CTRL_NO_EXPORT bool x6200_uart_communicate(char *data, size_t data_len,
