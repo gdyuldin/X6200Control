@@ -305,7 +305,7 @@ I2C_REG_T({
  *   0xFFFE          host command (16-bit, x6200_control_host_cmd)
  *
  * READS (MCU -> host):
- *   0x0000..0x007F  base/FPGA info (ver1@+1, ver2@+0x21, fw_ver@+0x41, fw_date@+0x61)
+ *   0x0000..0x0080  base/FPGA info (hw_ver@+0x01, fpga_ver@+0x21, fw_ver@+0x41, fw_date@+0x61)
  *   0x0100..0x02FA  calibration block (507 bytes)
  *   0x1000..        VFO A state (freq/mode, ...)
  *   0x1100..        VFO B state
@@ -389,6 +389,25 @@ typedef struct __attribute__((__packed__))
 typedef char x6200_calibration_data_size_must_be_507[
     sizeof(x6200_calibration_data_t) == X6200_CALIBRATION_DATA_SIZE ? 1 : -1];
 
+/*
+ * Base/FPGA info block (129 bytes), read from X6200_REG_BASE_INFO.
+ *
+ * Raw little-endian image as returned by the MCU; every text field is
+ * NUL-terminated. Offsets match the register map (see docs/mcu-protocol.md).
+ */
+typedef struct __attribute__((__packed__))
+{
+    uint8_t reserved;       // +0x00
+    char    hw_ver[32];     // +0x01  base hardware version
+    char    fpga_ver[32];   // +0x21  FPGA version
+    char    fw_ver[32];     // +0x41  base/MCU firmware version
+    char    fw_date[32];    // +0x61  base/MCU firmware build date
+} x6200_base_info_t;
+
+/* Compile-time guard: the struct must match the 129-byte MCU image. */
+typedef char x6200_base_info_size_must_be_129[
+    sizeof(x6200_base_info_t) == 129 ? 1 : -1];
+
 /* Functions */
 
 AETHER_X6200CTRL_API bool x6200_control_init();
@@ -397,7 +416,20 @@ AETHER_X6200CTRL_API bool x6200_control_host_cmd(uint16_t data);
 AETHER_X6200CTRL_API void x6200_control_idle();
 AETHER_X6200CTRL_API bool x6200_control_set_band(uint32_t freq);
 AETHER_X6200CTRL_API uint32_t x6200_control_get(x6200_cmd_enum_t cmd);
+
+/*
+ * Base/FPGA info (hw/fpga/fw versions + build date). Cache-only: the 129-byte
+ * block is read from the MCU by x6200_control_init() and copied out here; the
+ * data does not change while the firmware is running. Returns false if the cache
+ * is empty — i.e. before x6200_control_init(), or after a firmware upgrade until
+ * the next init (see x6200_control_invalidate_base_info).
+ */
+AETHER_X6200CTRL_API bool x6200_control_get_base_info(x6200_base_info_t *out);
 AETHER_X6200CTRL_API char* x6200_control_get_fw_version();
+
+/* Drop the cached base/FPGA info; the next getter re-reads it from the MCU.
+ * Used after a base firmware upgrade. */
+AETHER_X6200CTRL_NO_EXPORT void x6200_control_invalidate_base_info(void);
 
 /*
  * Custom audio stream: capability discovery and enabling over the extended
@@ -412,3 +444,7 @@ AETHER_X6200CTRL_API bool x6200_control_custom_set_routes(uint32_t routes);
 
 AETHER_X6200CTRL_NO_EXPORT void i2c_lock();
 AETHER_X6200CTRL_NO_EXPORT void i2c_unlock();
+
+/* While suspended, every I2C transfer fails immediately (returns false). Used
+ * to keep the host off the link during a base firmware upgrade. */
+AETHER_X6200CTRL_NO_EXPORT void x6200_i2c_set_suspended(bool on);

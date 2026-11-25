@@ -50,13 +50,13 @@ static int i2c_addr = 0x72;
 static all_cmd_struct_t all_cmd;
 static uint8_t cur_band = 0;
 static pthread_mutex_t i2c_mutex = PTHREAD_MUTEX_INITIALIZER;
+static volatile bool i2c_suspended = false;
 
-static char base_info[129];
 static x6200_calibration_data_t calibration_data;
-static char *ver1 = base_info + 1;
-static char *ver2 = base_info + 0x21;
-static char *base_fw_version = base_info + 0x41;
-static char *base_fw_date = base_info + 0x61;
+
+static x6200_base_info_t base_info_cache;
+static bool base_info_valid = false;
+static pthread_mutex_t base_info_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static bool i2c_open()
 {
@@ -81,6 +81,9 @@ static void i2c_close()
 }
 
 static bool i2c_comm(struct i2c_rdwr_ioctl_data *packets) {
+    if (i2c_suspended)
+        return false;
+
     bool success = false;
     pthread_mutex_lock(&i2c_mutex);
     for (size_t attempt = 0; attempt < 3; attempt++) {
@@ -167,6 +170,23 @@ void i2c_unlock()
     pthread_mutex_unlock(&i2c_mutex);
 }
 
+void x6200_i2c_set_suspended(bool on)
+{
+    i2c_suspended = on;
+}
+
+/* Read base/FPGA info from the MCU into the cache. */
+static bool base_info_read(void)
+{
+    pthread_mutex_lock(&base_info_mutex);
+    base_info_valid = false;
+    bool ok = get_regs(X6200_REG_BASE_INFO, &base_info_cache, sizeof(base_info_cache));
+    if (ok)
+        base_info_valid = true;
+    pthread_mutex_unlock(&base_info_mutex);
+    return ok;
+}
+
 bool x6200_control_init()
 {
     if(!i2c_open()) {
@@ -176,34 +196,40 @@ bool x6200_control_init()
 
     // Wait for the MCU/baseband to signal "ready" (register 0x2000).
     uint8_t val;
-    uint8_t retries = 5;
     bool success = false;
     for (size_t attempts = 0; attempts < 5; attempts++) {
         if (!get_regs(X6200_REG_READY, &val, 1)) {
             printf("Can't connect BASE, retry after 1s\n");
+            i2c_close();
             usleep(1000000);
-        } else if (val == 0) {
+            if (!i2c_open()) {
+                return false;
+            }
+            continue;
+        }
+        if (val == 0) {
             printf("BASE is not ready, retry after 1s\n");
             usleep(1000000);
-        } else {
-            success = true;
-            break;
+            continue;
         }
+        success = true;
+        break;
     }
 
     if (!success) {
         return false;
     }
 
-    // BASE/FPGA info: 129 bytes, ver1@+1, ver2@+0x21, fw_version@+0x41, fw_date@+0x61.
-    if (!get_regs(X6200_REG_BASE_INFO, base_info, sizeof(base_info))) {
+    // BASE/FPGA info: 129 bytes, hw_ver@+0x01, fpga_ver@+0x21, fw_ver@+0x41, fw_date@+0x61.
+    if (!base_info_read()) {
         printf("Can't read BASE info\n");
         return false;
     }
-    printf("BASE ver1: %s\n", ver1);  // FPGA
-    printf("BASE ver2: %s\n", ver2);  // HW?
-    printf("BASE fw version: %s\n", base_fw_version);
-    printf("BASE fw date: %s\n", base_fw_date);
+
+    printf("BASE hw version: %s\n", base_info_cache.hw_ver);
+    printf("BASE fpga version: %s\n", base_info_cache.fpga_ver);
+    printf("BASE fw version: %s\n", base_info_cache.fw_ver);
+    printf("BASE fw date: %s\n", base_info_cache.fw_date);
 
     // Calibration block (507 bytes): loaded from EEPROM by the MCU at boot.
     if (!get_regs(X6200_REG_CALIB, &calibration_data, sizeof(calibration_data))) {
@@ -304,14 +330,38 @@ uint32_t x6200_control_get(x6200_cmd_enum_t cmd)
     return all_cmd.arg[cmd];
 }
 
-/* Read the first 0x80 bytes of base/FPGA info (register 0x0000). */
+void x6200_control_invalidate_base_info(void)
+{
+    pthread_mutex_lock(&base_info_mutex);
+    base_info_valid = false;
+    pthread_mutex_unlock(&base_info_mutex);
+}
+
+/* Copy the cached base/FPGA info (129 bytes, register 0x0000). The cache is
+ * filled by x6200_control_init() and dropped by x6200_control_invalidate_base_info()
+ * after a firmware upgrade, so this returns false until the next init. */
+bool x6200_control_get_base_info(x6200_base_info_t *out)
+{
+    if (out == NULL)
+        return false;
+
+    pthread_mutex_lock(&base_info_mutex);
+    if (!base_info_valid) {
+        pthread_mutex_unlock(&base_info_mutex);
+        return false;
+    }
+
+    *out = base_info_cache;
+    pthread_mutex_unlock(&base_info_mutex);
+    return true;
+}
+
 char *x6200_control_get_fw_version()
 {
-    static char version[0x80] = "\0";
-    if (get_regs(X6200_REG_BASE_INFO, version, 0x80))
-        return version;
-    else
+    x6200_base_info_t info;
+    if (!x6200_control_get_base_info(&info))
         return NULL;
+    return base_info_cache.fw_ver;
 }
 
 /* Re-send the whole command block (register 0x0000, 0xd8 bytes); used to keep

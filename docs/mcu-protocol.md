@@ -31,7 +31,7 @@ READS (MCU -> host):
 
 | Range | Meaning |
 |---|---|
-| `0x0000..0x007F` | base/FPGA info: ver1 @ +0x01, ver2 @ +0x21, fw version @ +0x41, fw date @ +0x61 |
+| `0x0000..0x0080` | base/FPGA info (129 bytes): hw version @ +0x01, fpga version @ +0x21, fw version @ +0x41, fw date @ +0x61 |
 | `0x0100..0x02FA` | calibration block (507 bytes) |
 | `0x1000..` | VFO A state |
 | `0x1100..` | VFO B state |

@@ -226,6 +226,9 @@ static void upgrade_run(const char *path, x6200_fw_upgrade_cb cb)
     /* Duplicate reboot trigger over the I2C command channel (best effort). */
     x6200_control_host_cmd(X6200_HOST_CMD_IAP_REBOOT);
 
+    /* Keep the host off the I2C link until the upgrade finishes. */
+    x6200_i2c_set_suspended(true);
+
     notify(cb, X6200_FW_UPGRADE_TRIGGER, 0);
     if (!wait_for_bootloader()) {
         notify(cb, X6200_FW_UPGRADE_ERR_TRIGGER, 0);
@@ -276,11 +279,26 @@ static void upgrade_run(const char *path, x6200_fw_upgrade_cb cb)
         }
     }
 
-    usleep(2000000); /* let the bootloader hand over to the application */
+    usleep(3000000); /* let the bootloader hand over to the application */
+
+    // Wait for marker byte
+    x6200_uart_flush();
+    while (true) {
+        char b;
+        if (!read_byte(&b, 10000)) {
+            usleep(100000);
+            continue;
+        }
+        if (b == 0xAA) {
+            break;
+        }
+    }
     notify(cb, X6200_FW_UPGRADE_DONE, 100);
 
 done:
     (void)ok;
+    x6200_i2c_set_suspended(false);
+    x6200_control_invalidate_base_info();
     x6200_uart_unlock();
     x6200_uart_set_suspended(false);
     free(data);
