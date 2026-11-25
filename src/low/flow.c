@@ -34,7 +34,11 @@
 #define FLOW_READ_TIMEOUT_MS 50
 #define CUSTOM_ENTER_TIMEOUT_MS 1000
 
-#define STREAM_BUF_SIZE (X6200_CUSTOM_MAX_ENCODED(X6200_CUSTOM_MAX_PAYLOAD) + sizeof(x6200_flow_t))
+/* Largest telemetry packet, over which the input buffer and the reassembly
+ * buffer are sized. */
+#define TELEM_MAX_PACKET sizeof(x6200_telemetry_flow_v1_t)
+
+#define STREAM_BUF_SIZE (X6200_CUSTOM_MAX_ENCODED(X6200_CUSTOM_MAX_PAYLOAD) + TELEM_MAX_PACKET)
 
 static uint8_t *buf = NULL;
 static uint8_t *buf_write = NULL;
@@ -43,10 +47,12 @@ static uint8_t *frame_buf = NULL;
 static uint8_t tx_frame[X6200_CUSTOM_MAX_PAYLOAD];
 static uint8_t tx_encoded[X6200_CUSTOM_MAX_ENCODED(X6200_CUSTOM_MAX_PAYLOAD)];
 
-static uint8_t telem_buf[sizeof(x6200_flow_t)] __attribute__((aligned(4)));
+static uint8_t telem_buf[TELEM_MAX_PACKET] __attribute__((aligned(4)));
 static size_t telem_next_off = 0;
+static size_t telem_expected = 0;
 static uint8_t telem_frame_id = 0;
 static bool telem_active = false;
+static x6200_telemetry_format_t telem_format = X6200_TELEMETRY_OEM;
 
 static bool custom_mode = false;
 static bool custom_ready = false;
@@ -73,11 +79,11 @@ static void stream_consume(const uint8_t *read_ptr)
 static void stream_make_room(void)
 {
     size_t space = (size_t)(buf + STREAM_BUF_SIZE - buf_write);
-    if (space >= sizeof(x6200_flow_t))
+    if (space >= TELEM_MAX_PACKET)
         return;
 
     size_t used = (size_t)(buf_write - buf);
-    size_t shift = sizeof(x6200_flow_t) - space;
+    size_t shift = TELEM_MAX_PACKET - space;
 
     if (shift >= used) {
         buf_write = buf;
@@ -218,23 +224,32 @@ static bool flow_check(x6200_flow_t *pack)
     return result;
 }
 
-static bool custom_telemetry_valid(x6200_flow_t *pack)
+/* Validate the reassembled packet (CRC over every 32-bit word except the
+ * trailing crc word) and copy it into the tagged output. */
+static bool telemetry_valid(x6200_telemetry_t *pack)
 {
-    x6200_flow_t *cand = (x6200_flow_t *)telem_buf;
+    if (telem_format == X6200_TELEMETRY_V1) {
+        x6200_telemetry_flow_v1_t *cand = (x6200_telemetry_flow_v1_t *)telem_buf;
+        uint32_t crc = calc_crc32((const uint32_t *)telem_buf,
+                                  (uint16_t)(sizeof(*cand) / 4 - 1));
+        if (cand->crc != crc)
+            return false;
+        memcpy(&pack->pack.v1, telem_buf, sizeof(*cand));
+    } else {
+        x6200_flow_t *cand = (x6200_flow_t *)telem_buf;
+        uint32_t crc = calc_crc32((const uint32_t *)telem_buf,
+                                  (uint16_t)(sizeof(*cand) / 4 - 1));
+        if (cand->crc != crc)
+            return false;
+        memcpy(&pack->pack.oem, telem_buf, sizeof(*cand));
+    }
 
-    if (cand->magic != magic)
-        return false;
-
-    uint32_t crc = calc_crc32((const uint32_t *)telem_buf, sizeof(x6200_flow_t) / 4 - 1);
-    if (cand->crc != crc)
-        return false;
-
-    memcpy((void *)pack, (void *)telem_buf, sizeof(x6200_flow_t));
+    pack->format = telem_format;
 
     return true;
 }
 
-static bool telemetry_chunk(const uint8_t *payload, size_t len, x6200_flow_t *pack)
+static bool telemetry_chunk(const uint8_t *payload, size_t len, x6200_telemetry_t *pack)
 {
     if (len < X6200_TELEM_CHUNK_HEADER)
         return false;
@@ -245,6 +260,33 @@ static bool telemetry_chunk(const uint8_t *payload, size_t len, x6200_flow_t *pa
     const uint8_t *data = payload + X6200_TELEM_CHUNK_HEADER;
 
     if (off == 0) {
+        if (data_len < sizeof(uint32_t)) {
+            telem_active = false;
+            return false;
+        }
+
+        uint32_t pkt_magic = (uint32_t)data[0] | ((uint32_t)data[1] << 8) |
+                             ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+
+        if ((pkt_magic & X6200_TELEMETRY_MAGIC_MASK) != X6200_TELEMETRY_MAGIC) {
+            telem_active = false;
+            return false;
+        }
+
+        switch (pkt_magic >> 24) {
+        case X6200_TELEMETRY_VERSION_V1:
+            telem_format = X6200_TELEMETRY_V1;
+            telem_expected = sizeof(x6200_telemetry_flow_v1_t);
+            break;
+        case X6200_TELEMETRY_VERSION_OEM:
+            telem_format = X6200_TELEMETRY_OEM;
+            telem_expected = sizeof(x6200_flow_t);
+            break;
+        default:
+            telem_active = false;
+            return false;
+        }
+
         telem_frame_id = id;
         telem_next_off = 0;
         telem_active = true;
@@ -253,7 +295,7 @@ static bool telemetry_chunk(const uint8_t *payload, size_t len, x6200_flow_t *pa
         return false;
     }
 
-    if ((size_t)off + data_len > sizeof(x6200_flow_t)) {
+    if ((size_t)off + data_len > telem_expected) {
         telem_active = false;
         return false;
     }
@@ -261,15 +303,15 @@ static bool telemetry_chunk(const uint8_t *payload, size_t len, x6200_flow_t *pa
     memcpy(telem_buf + off, data, data_len);
     telem_next_off = (size_t)off + data_len;
 
-    if (telem_next_off != sizeof(x6200_flow_t))
+    if (telem_next_off != telem_expected)
         return false;
 
     telem_active = false;
 
-    return custom_telemetry_valid(pack);
+    return telemetry_valid(pack);
 }
 
-static bool custom_dispatch(const uint8_t *payload, size_t len, x6200_flow_t *pack)
+static bool custom_dispatch(const uint8_t *payload, size_t len, x6200_telemetry_t *pack)
 {
     switch (payload[0]) {
     case X6200_FRAME_DEMOD:
@@ -295,7 +337,7 @@ static bool custom_dispatch(const uint8_t *payload, size_t len, x6200_flow_t *pa
     }
 }
 
-static bool custom_check(x6200_flow_t *pack)
+static bool custom_check(x6200_telemetry_t *pack)
 {
     const uint8_t *read_ptr = buf;
     bool result = false;
@@ -324,7 +366,7 @@ static bool custom_check(x6200_flow_t *pack)
     return result;
 }
 
-bool x6200_flow_read(x6200_flow_t *pack)
+static bool flow_read_packet(x6200_telemetry_t *pack)
 {
     if (buf == NULL || pack == NULL)
         return false;
@@ -339,7 +381,34 @@ bool x6200_flow_read(x6200_flow_t *pack)
 
     buf_write += res;
 
-    return custom_mode ? custom_check(pack) : flow_check(pack);
+    if (custom_mode)
+        return custom_check(pack);
+
+    if (!flow_check(&pack->pack.oem))
+        return false;
+
+    pack->format = X6200_TELEMETRY_OEM;
+
+    return true;
+}
+
+bool x6200_flow_read(x6200_flow_t *pack)
+{
+    if (pack == NULL)
+        return false;
+
+    x6200_telemetry_t telemetry;
+    if (!flow_read_packet(&telemetry) || telemetry.format != X6200_TELEMETRY_OEM)
+        return false;
+
+    *pack = telemetry.pack.oem;
+
+    return true;
+}
+
+bool x6200_flow_read_telemetry(x6200_telemetry_t *pack)
+{
+    return flow_read_packet(pack);
 }
 
 void x6200_flow_set_audio_callback(x6200_audio_callback_t cb, void *user)
@@ -380,7 +449,7 @@ bool x6200_flow_enter_custom(const x6200_custom_caps_t *caps, uint32_t routes)
     tx_seq_txin = 0;
     buf_write = buf;
 
-    x6200_flow_t scratch;
+    x6200_telemetry_t scratch;
     bool ready = false;
 
     struct timespec start;

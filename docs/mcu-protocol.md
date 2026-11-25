@@ -98,3 +98,84 @@ Band order: 160m, 80m, 60m, 40m, 30m, 20m, 17m, 15m, 12m, 10m, 6m.
 `fullband_txe` is a legitimate configuration option provided by the hardware
 design. When set to `1` the MCU does not restrict transmission to the per-band
 calibrated ranges above. `x6200_control_init()` enables it on startup.
+
+## Telemetry flow (UART)
+
+The base/MCU streams telemetry packets to the host over the flow UART
+(`/dev/ttyS1`) together with hardware-key reports and, optionally, the custom
+COBS audio stream. Every packet starts with a 4-byte magic sent as the bytes
+`AA 55 55 <ver>`; the last byte selects the packet version. As a little-endian
+word that is `0x005555AA | (ver << 24)`, so the host accepts a packet when
+`(magic & 0x00FFFFFF) == 0x005555AA` and reads the version as `magic >> 24`.
+
+| `ver` | Packet | Framing |
+|---|---|---|
+| `0xAA` | OEM (`x6200_flow_t`) | SLIP (default), or COBS chunks in the custom stream |
+| `0x00` | v1 (`x6200_telemetry_flow_v1_t`) | COBS chunks only |
+
+Both packets end with a 32-bit `crc` computed over the preceding words with
+`calc_crc32` (every 32-bit word except the last). The OEM packet (552 bytes) and
+the v1 packet (1060 bytes) are both a multiple of 4 bytes.
+
+### Framing
+
+* Default stream: SLIP, terminator `0xC0`, `0xC0 -> DB DC`, `0xDB -> DB DD`.
+* Custom stream: COBS frames terminated by `0x00`. Telemetry is carried in
+  chunks of frame type `0x10`: payload `[type][id][off_lo][off_hi][data...]`,
+  where `id` identifies the packet and `off` is the byte offset of `data` within
+  the whole packet. Chunking bounds worst-case latency so audio frames are not
+  delayed behind a full telemetry packet. A chunk with `off == 0` starts a new
+  packet; the first four data bytes determine the version hence the expected
+  size.
+
+### v1 packet layout (1060 bytes)
+
+| Offset | Size | Field |
+|---|---|---|
+| +0x000 | 4 | magic `AA 55 55 00` |
+| +0x004 | 1024 | `samples` (FFT bins) |
+| +0x404 | 4 | `flag`, same bit layout as the OEM flow flags |
+| +0x408 | 1 | `dbm` (signed) |
+| +0x409 | 1 | `tx_power` |
+| +0x40a | 1 | `vswr` |
+| +0x40b | 1 | `alc_level` |
+| +0x40c | 1 | `vext` (0.1 V) |
+| +0x40d | 1 | `vbat` (0.1 V) |
+| +0x40e | 1 | `batcap` (%) |
+| +0x40f | 1 | `bat_temp` (degC, signed) |
+| +0x410 | 4 | `atu_params` (packed L/C/switch) |
+| +0x414 | 2 | `shutdown_count` (seconds to auto-off) |
+| +0x416 | 4 | `freq` (RX, or TX while transmitting, Hz) |
+| +0x41a | 1 | `bw_exp` (display bandwidth exponent) |
+| +0x41b | 1 | `noise_dbm` (demod passband noise, signed) |
+| +0x41c | 4 | `hkey` |
+| +0x420 | 4 | `crc` |
+
+## Extended I2C page (custom firmware)
+
+A custom base firmware exposes an extended register page. It is opened by
+writing the magic `R2RFE_FW` (8 bytes) at `X6200_EXT_MAGIC_ADDR` (`0x4000`);
+the capability block is read at `X6200_EXT_CAPS_ADDR` (`0x4008`). Commands are
+one 32-bit word per command at `X6200_EXT_CMD_BLOCK_ADDR + cmd * 4`
+(`0x4100 + cmd * 4`). A word equal to the MCU's shadow is not reprocessed, so
+re-sending is harmless; `0xFFFFFFFF` means "not sent/skip". The words are only
+applied while the magic page is open. On an OEM image the page is absent and
+these writes are ignored.
+
+| cmd | Word | Address | Encoding |
+|---|---|---|---|
+| 0 | TX filter | `0x4100` | `f_low` (HPF/lower edge) in bits16..31, `f_high` (LPF/upper edge) in bits0..15, each `int16` Hz; passed to `Sdr_Tx_SetFilterFreq` |
+| 1 | CESSB | `0x4104` | bit0 = enable, bits8..15 = level in 0.1 dB, clamped to 60 (6.0 dB) |
+| 2 | CW peak | `0x4108` | bit0 = enable, bits8..15 = Q in 0.1; the SDR setter clamps |
+| 3 | stream mode | `0x410C` | bits0..7: `1` = custom COBS framing, otherwise default (SLIP) |
+| 4 | host-audio routes | `0x4110` | bits0..3 = mask: DEMOD, PLAY, MIC, TXIN |
+| 5 | demod tap | `0x4114` | bits0..7: `1` = processed audio, otherwise raw demodulator output |
+| 6 | telemetry profile | `0x4118` | bits0..7: `1` = v1 packet, otherwise OEM (see below) |
+
+### Telemetry profile (custom command 6)
+
+Written on the extended page at `X6200_EXT_CMD_SET_TELEMETRY` (`0x4118`); the low
+byte selects the profile: `0` = OEM packet, `1` = v1 packet. Selecting `1`
+requires the custom COBS framing (the base switches the stream mode itself) and
+is one-way until the base firmware is reflashed. The host sends it only once the
+custom stream is active.

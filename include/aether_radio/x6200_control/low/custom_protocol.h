@@ -24,16 +24,31 @@
 #define X6200_EXT_MAGIC          "R2RFE_FW"
 #define X6200_EXT_MAGIC_LEN      8u
 #define X6200_EXT_CAPS_ADDR      0x4008
-#define X6200_EXT_CMD_BLOCK_ADDR 0x4100
-#define X6200_EXT_CMD_SET_STREAM 0x410C
-#define X6200_EXT_CMD_SET_AUDIO  0x4110
 #define X6200_EXT_WORD_NOT_SENT  0xFFFFFFFFu
+
+/*
+ * Extended command block: one 32-bit word per command, written at
+ * X6200_EXT_CMD_BLOCK_ADDR + cmd * 4. A word equal to the MCU shadow is not
+ * reprocessed, and X6200_EXT_WORD_NOT_SENT means "not sent/skip". The words
+ * are only applied while the magic page is open, see docs/mcu-protocol.md.
+ */
+#define X6200_EXT_CMD_BLOCK_ADDR    0x4100
+#define X6200_EXT_CMD_SET_TX_FILTER 0x4100 /* cmd 0: TX band-pass filter */
+#define X6200_EXT_CMD_SET_CESSB     0x4104 /* cmd 1: CESSB enable + level */
+#define X6200_EXT_CMD_SET_CW_PEAK   0x4108 /* cmd 2: CW peak filter enable + Q */
+#define X6200_EXT_CMD_SET_STREAM    0x410C /* cmd 3: stream framing mode */
+#define X6200_EXT_CMD_SET_AUDIO     0x4110 /* cmd 4: host-audio route mask */
+#define X6200_EXT_CMD_SET_DEMOD_TAP 0x4114 /* cmd 5: demod tap source */
+#define X6200_EXT_CMD_SET_TELEMETRY 0x4118 /* cmd 6: telemetry profile */
 
 #define X6200_CUSTOM_LAYOUT_VERSION 2u
 #define X6200_CUSTOM_PROTO_VERSION  1u
 #define X6200_CUSTOM_CAP_PROTO_MASK 0x000000FFu
 #define X6200_CUSTOM_CAP_STREAM     0x00000100u
 #define X6200_CUSTOM_CAP_AUDIO      0x00000200u
+
+/* cmd 1: the CESSB level field is a 0.1 dB value clamped to 60 (6.0 dB). */
+#define X6200_CESSB_LEVEL_MAX_TENTHS 60u
 
 /*
  * COBS adds at most one byte per 254 and the frame is terminated by 0x00.
@@ -69,3 +84,10 @@ typedef enum
     X6200_FRAME_TELEM_CHUNK = 0x10,
     X6200_FRAME_STATUS      = 0x20,
 } x6200_frame_type_t;
+
+/* cmd 5: source of the demod tap frame (`X6200_FRAME_DEMOD`). */
+typedef enum
+{
+    X6200_DEMOD_TAP_DEMOD = 0u, /* raw demodulator output */
+    X6200_DEMOD_TAP_AUDIO = 1u, /* processed audio */
+} x6200_demod_tap_t;

@@ -293,6 +293,27 @@ I2C_REG_T({
     uint16_t high;          // bits 16..31
 }) x6200_ssb_filter_t;
 
+/* Extended-page words (custom firmware). See custom_protocol.h / X6200_EXT_CMD_*. */
+
+I2C_REG_T({
+    int16_t f_high;         // bits 0..15  LPF cutoff (upper passband edge)
+    int16_t f_low;          // bits 16..31 HPF cutoff (lower passband edge)
+}) x6200_tx_filter_t;
+
+I2C_REG_T({
+    uint32_t on: 1;         // bit 0
+    uint32_t _rsvd_1: 7;    // bits 1..7
+    uint32_t level: 8;      // bits 8..15, 0.1 dB
+    uint32_t _rsvd_16: 16;  // bits 16..31
+}) x6200_cessb_t;
+
+I2C_REG_T({
+    uint32_t on: 1;         // bit 0
+    uint32_t _rsvd_1: 7;    // bits 1..7
+    uint32_t q: 8;          // bits 8..15, 0.1
+    uint32_t _rsvd_16: 16;  // bits 16..31
+}) x6200_cw_peak_t;
+
 /*
  * Host<->MCU register map (I2C slave 0x72).
  *
@@ -441,6 +462,29 @@ AETHER_X6200CTRL_API bool x6200_control_custom_discover(x6200_custom_caps_t *cap
 AETHER_X6200CTRL_API bool x6200_control_custom_enable(const x6200_custom_caps_t *caps,
                                                       uint32_t routes);
 AETHER_X6200CTRL_API bool x6200_control_custom_set_routes(uint32_t routes);
+
+/*
+ * Select the telemetry packet profile: 0 = OEM, 1 = v1 (COBS-only). Sent as
+ * custom command 6 on the extended page and only accepted while the custom
+ * stream is active. The change is one-way until the base firmware is reflashed.
+ */
+AETHER_X6200CTRL_API bool x6200_control_custom_set_telemetry_profile(uint32_t profile);
+
+/*
+ * Extended-page TX/DSP controls (custom firmware only; no effect on an OEM
+ * image). Each writes one command word on the extended page.
+ *
+ *   tx filter  : band-pass edges in Hz (low = lower/HPF edge, high = upper/LPF
+ *                edge); negative values are allowed for SSB-style offsets.
+ *   cessb      : enable + level in dB, clamped to 6.0 dB by the base.
+ *   cw peak    : enable + resonator Q (0.1 steps); the SDR setter clamps.
+ *   demod tap  : source of the custom stream's demod frame (only meaningful
+ *                while the custom stream is active).
+ */
+AETHER_X6200CTRL_API bool x6200_control_custom_set_tx_filter(int16_t low, int16_t high);
+AETHER_X6200CTRL_API bool x6200_control_custom_set_cessb(bool on, float level_db);
+AETHER_X6200CTRL_API bool x6200_control_custom_set_cw_peak(bool on, float q);
+AETHER_X6200CTRL_API bool x6200_control_custom_set_demod_tap(x6200_demod_tap_t tap);
 
 AETHER_X6200CTRL_NO_EXPORT void i2c_lock();
 AETHER_X6200CTRL_NO_EXPORT void i2c_unlock();

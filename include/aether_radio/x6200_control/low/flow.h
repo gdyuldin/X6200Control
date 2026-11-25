@@ -89,6 +89,65 @@ typedef struct __attribute__((__packed__))
     uint32_t crc;
 } x6200_flow_t;
 
+/*
+ * Telemetry packet magic: the wire bytes are `AA 55 55 <ver>`, the last (most
+ * significant) byte carries the packet version. As a little-endian word that is
+ * `0x005555AA | (ver << 24)`; the OEM packet above is the `ver == 0xAA` case.
+ */
+#define X6200_TELEMETRY_MAGIC_MASK       0x00FFFFFFu
+#define X6200_TELEMETRY_MAGIC            0x005555AAu
+#define X6200_TELEMETRY_VERSION_OEM      0xAAu
+#define X6200_TELEMETRY_VERSION_V1       0x00u
+#define X6200_TELEMETRY_FLOW_V1_FFT_BINS 1024u
+
+/* Telemetry v1 packet (version 0). Sent only over the custom COBS stream when
+ * telemetry profile 1 is selected; see docs/mcu-protocol.md. */
+typedef struct __attribute__((__packed__))
+{
+    uint32_t magic;                                  /* AA 55 55 00 */
+    uint8_t  samples[X6200_TELEMETRY_FLOW_V1_FFT_BINS];
+
+    x6200_flow_flags_t flag;
+    int8_t   dbm;
+    uint8_t  tx_power;
+    uint8_t  vswr;
+    uint8_t  alc_level;
+    uint8_t  vext;              /* 0.1 V */
+    uint8_t  vbat;              /* 0.1 V */
+    int8_t   batcap;            /* % */
+    int8_t   bat_temp;          /* degC */
+    uint32_t atu_params;        /* packed L/C/switch */
+    uint16_t shutdown_count;    /* seconds to auto-off */
+    uint32_t freq;              /* RX (TX while transmitting), Hz */
+    uint8_t  bw_exp;            /* display bandwidth exponent */
+    int8_t   noise_dbm;         /* demod passband noise */
+    uint32_t hkey;
+
+    uint32_t crc;
+} x6200_telemetry_flow_v1_t;
+
+/* Compile-time guard: the on-wire v1 packet is exactly 1060 bytes. */
+typedef char x6200_telemetry_flow_v1_size_must_be_1060[
+    sizeof(x6200_telemetry_flow_v1_t) == 1060 ? 1 : -1];
+
+typedef enum
+{
+    X6200_TELEMETRY_OEM = 0,
+    X6200_TELEMETRY_V1 = 1,
+} x6200_telemetry_format_t;
+
+/* Version-tagged telemetry packet returned by x6200_flow_read_telemetry(). New
+ * formats add a member to the union and a value to the enum. */
+typedef struct
+{
+    x6200_telemetry_format_t format;
+    union
+    {
+        x6200_flow_t              oem;
+        x6200_telemetry_flow_v1_t v1;
+    } pack;
+} x6200_telemetry_t;
+
 /* Functions */
 
 AETHER_X6200CTRL_API bool x6200_flow_init();
@@ -97,6 +156,7 @@ AETHER_X6200CTRL_API bool x6200_flow_init();
 
 AETHER_X6200CTRL_API bool x6200_flow_restart();
 AETHER_X6200CTRL_API bool x6200_flow_read(x6200_flow_t *pack);
+AETHER_X6200CTRL_API bool x6200_flow_read_telemetry(x6200_telemetry_t *pack);
 
 /*
  * Custom audio stream (COBS framing). Entering is one-way per firmware boot:

@@ -15,7 +15,7 @@
 #include <aether_radio/x6200_control/control.h>
 #include <aether_radio/x6200_control/low/flow.h>
 
-static x6200_flow_t pack;
+static x6200_telemetry_t pack;
 
 static FILE *wav;
 static uint32_t wav_rate;
@@ -119,7 +119,35 @@ static void wav_finalize(void)
 
 int main(int argc, char **argv)
 {
-    const char *wav_path = argc > 1 ? argv[1] : "custom_audio.wav";
+    bool profile_v1 = false;
+    bool tap_audio = false;
+    bool set_tx_filter = false;
+    float cessb_db = -1.0f;
+    float cw_peak_q = -1.0f;
+    int16_t tx_filter_low = 0;
+    int16_t tx_filter_high = 0;
+    const char *wav_path = "custom_audio.wav";
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--v1") == 0) {
+            profile_v1 = true;
+        } else if (strcmp(argv[i], "--tap-audio") == 0) {
+            tap_audio = true;
+        } else if (strncmp(argv[i], "--cessb=", 8) == 0) {
+            cessb_db = strtof(argv[i] + 8, NULL);
+        } else if (strncmp(argv[i], "--cw-peak=", 10) == 0) {
+            cw_peak_q = strtof(argv[i] + 10, NULL);
+        } else if (strncmp(argv[i], "--tx-filter=", 12) == 0) {
+            int low, high;
+            if (sscanf(argv[i] + 12, "%d,%d", &low, &high) == 2) {
+                tx_filter_low = (int16_t)low;
+                tx_filter_high = (int16_t)high;
+                set_tx_filter = true;
+            }
+        } else {
+            wav_path = argv[i];
+        }
+    }
 
     if (!x6200_control_init()) {
         return 1;
@@ -162,13 +190,56 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    if (profile_v1) {
+        if (!x6200_control_custom_set_telemetry_profile(1)) {
+            printf("Failed to select telemetry profile 1\n");
+            wav_finalize();
+            return 1;
+        }
+        printf("Telemetry profile 1 (v1 packet) selected\n");
+    }
+
+    if (set_tx_filter) {
+        if (!x6200_control_custom_set_tx_filter(tx_filter_low, tx_filter_high))
+            printf("Failed to set the TX filter\n");
+        else
+            printf("TX filter %d..%d Hz\n", tx_filter_low, tx_filter_high);
+    }
+
+    if (cessb_db >= 0.0f) {
+        if (!x6200_control_custom_set_cessb(true, cessb_db))
+            printf("Failed to set CESSB\n");
+        else
+            printf("CESSB enabled at %.1f dB\n", cessb_db);
+    }
+
+    if (cw_peak_q >= 0.0f) {
+        if (!x6200_control_custom_set_cw_peak(true, cw_peak_q))
+            printf("Failed to set the CW peak filter\n");
+        else
+            printf("CW peak filter enabled, Q %.1f\n", cw_peak_q);
+    }
+
+    if (tap_audio) {
+        if (!x6200_control_custom_set_demod_tap(X6200_DEMOD_TAP_AUDIO))
+            printf("Failed to select the audio demod tap\n");
+        else
+            printf("Demod tap: processed audio\n");
+    }
+
     static uint32_t cnt = 0;
     while (!stop_requested) {
-        if (x6200_flow_read(&pack)) {
+        if (x6200_flow_read_telemetry(&pack)) {
             cnt++;
             if (cnt > 40) {
                 cnt = 0;
-                printf("dbm=%u txpwr=%u vswr=%u\n", pack.dbm, pack.tx_power, pack.vswr);
+                if (pack.format == X6200_TELEMETRY_V1)
+                    printf("v1 dbm=%d txpwr=%u vswr=%u freq=%u noise=%d\n",
+                           pack.pack.v1.dbm, pack.pack.v1.tx_power, pack.pack.v1.vswr,
+                           pack.pack.v1.freq, pack.pack.v1.noise_dbm);
+                else
+                    printf("oem dbm=%u txpwr=%u vswr=%u\n",
+                           pack.pack.oem.dbm, pack.pack.oem.tx_power, pack.pack.oem.vswr);
             }
         }
     }
