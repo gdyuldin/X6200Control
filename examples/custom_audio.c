@@ -14,8 +14,7 @@
 
 #include <aether_radio/x6200_control/control.h>
 #include <aether_radio/x6200_control/low/flow.h>
-
-static x6200_telemetry_t pack;
+#include <unistd.h>
 
 static FILE *wav;
 static uint32_t wav_rate;
@@ -23,7 +22,7 @@ static uint64_t wav_data_bytes;
 static volatile sig_atomic_t stop_requested;
 
 #define WAV_CHANNELS 1
-#define WAV_BITS     16
+#define WAV_BITS 16
 
 static void put_u16_le(uint8_t *p, uint16_t v)
 {
@@ -70,8 +69,8 @@ static void on_signal(int sig)
     stop_requested = 1;
 }
 
-static void on_audio(x6200_audio_route_t route, uint8_t seq,
-                     const int16_t *samples, size_t count, void *user)
+static void on_audio(x6200_audio_route_t route, uint8_t seq, const int16_t *samples, size_t count,
+                     void *user)
 {
     (void)seq;
     (void)user;
@@ -90,8 +89,27 @@ static void on_audio(x6200_audio_route_t route, uint8_t seq,
 
     static unsigned frames = 0;
     if ((frames++ % 100) == 0)
-        printf("%s: %zu samples, peak %d\n",
-               route == X6200_ROUTE_DEMOD ? "DEMOD" : "MIC", count, (int)peak);
+        printf("%s: %zu samples, peak %d\n", route == X6200_ROUTE_DEMOD ? "DEMOD" : "MIC", count,
+               (int)peak);
+}
+
+static void on_telemetry(const x6200_telemetry_t *pack, void *user)
+{
+    (void)user;
+
+    static uint32_t cnt = 0;
+    if (++cnt <= 40)
+        return;
+
+    cnt = 0;
+
+    if (pack->format == X6200_TELEMETRY_V1)
+        printf("v1 dbm=%d txpwr=%u vswr=%u freq=%u noise=%d\n", pack->pack.v1.dbm,
+               pack->pack.v1.tx_power, pack->pack.v1.vswr, pack->pack.v1.freq,
+               pack->pack.v1.noise_dbm);
+    else
+        printf("oem dbm=%u txpwr=%u vswr=%u\n", pack->pack.oem.dbm, pack->pack.oem.tx_power,
+               pack->pack.oem.vswr);
 }
 
 static void wav_finalize(void)
@@ -113,8 +131,8 @@ static void wav_finalize(void)
     fclose(wav);
     wav = NULL;
 
-    printf("Wrote %u bytes (%llu samples)\n",
-           data_bytes, (unsigned long long)(wav_data_bytes / (WAV_BITS / 8)));
+    printf("Wrote %u bytes (%llu samples)\n", data_bytes,
+           (unsigned long long)(wav_data_bytes / (WAV_BITS / 8)));
 }
 
 int main(int argc, char **argv)
@@ -157,15 +175,14 @@ int main(int argc, char **argv)
         return 1;
     }
 
-
     x6200_custom_caps_t caps;
     if (!x6200_control_custom_discover(&caps)) {
         printf("Custom stream not supported, staying on the default stream\n");
         return 0;
     }
 
-    printf("Custom stream: layout %u, %u Hz, %u samples/frame\n",
-           caps.layout_version, caps.audio_sample_rate, caps.audio_frame_samples);
+    printf("Custom stream: layout %u, %u Hz, %u samples/frame\n", caps.layout_version,
+           caps.audio_sample_rate, caps.audio_frame_samples);
 
     wav = fopen(wav_path, "wb");
     if (wav == NULL) {
@@ -175,8 +192,7 @@ int main(int argc, char **argv)
 
     wav_rate = caps.audio_sample_rate;
     wav_write_header(wav, wav_rate, 0);
-    printf("Recording %s to %s (%u Hz, %u-bit, mono)\n",
-           "DEMOD", wav_path, wav_rate, WAV_BITS);
+    printf("Recording %s to %s (%u Hz, %u-bit, mono)\n", "DEMOD", wav_path, wav_rate, WAV_BITS);
 
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
@@ -226,22 +242,23 @@ int main(int argc, char **argv)
             printf("Demod tap: processed audio\n");
     }
 
-    static uint32_t cnt = 0;
-    while (!stop_requested) {
-        if (x6200_flow_read_telemetry(&pack)) {
-            cnt++;
-            if (cnt > 40) {
-                cnt = 0;
-                if (pack.format == X6200_TELEMETRY_V1)
-                    printf("v1 dbm=%d txpwr=%u vswr=%u freq=%u noise=%d\n",
-                           pack.pack.v1.dbm, pack.pack.v1.tx_power, pack.pack.v1.vswr,
-                           pack.pack.v1.freq, pack.pack.v1.noise_dbm);
-                else
-                    printf("oem dbm=%u txpwr=%u vswr=%u\n",
-                           pack.pack.oem.dbm, pack.pack.oem.tx_power, pack.pack.oem.vswr);
-            }
-        }
+    x6200_flow_set_telemetry_callback(on_telemetry, NULL);
+
+    if (!x6200_flow_start()) {
+        printf("Failed to start the stream threads\n");
+        wav_finalize();
+        return 1;
     }
+
+    while (!stop_requested)
+        pause();
+
+    x6200_flow_stop();
+
+    x6200_audio_stats_t stats;
+    x6200_flow_get_audio_stats(&stats);
+    printf("audio: rx %u frames, %u gaps (%u silent), %u duplicates\n", stats.rx_frames,
+           stats.rx_gaps, stats.rx_silence_frames, stats.rx_duplicates);
 
     wav_finalize();
     return 0;

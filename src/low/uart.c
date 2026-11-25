@@ -95,6 +95,11 @@ void x6200_uart_set_suspended(bool on)
     is_suspended = on;
 }
 
+bool x6200_uart_is_suspended(void)
+{
+    return is_suspended;
+}
+
 ssize_t x6200_uart_read(void *buf, size_t nbytes)
 {
     if (is_suspended)
@@ -185,7 +190,7 @@ ssize_t x6200_uart_read_some(void *buf, size_t nbytes, int timeout_ms)
 
 bool x6200_uart_write_all(const void *buf, size_t nbytes)
 {
-    if (uart_fd < 0)
+    if (uart_fd < 0 || is_suspended)
         return false;
 
     const uint8_t *p = buf;
@@ -193,6 +198,10 @@ bool x6200_uart_write_all(const void *buf, size_t nbytes)
 
     while (nbytes > 0) {
         x6200_uart_lock();
+        if (is_suspended) {
+            x6200_uart_unlock();
+            return false;
+        }
         ssize_t res = write(uart_fd, p, nbytes);
         x6200_uart_unlock();
 

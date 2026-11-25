@@ -128,6 +128,25 @@ the v1 packet (1060 bytes) are both a multiple of 4 bytes.
   packet; the first four data bytes determine the version hence the expected
   size.
 
+### Audio frames (custom stream)
+
+An audio frame is `[type][seq][samples...]`; `samples` are little-endian
+`int16_t` mono PCM, and their count is the `audio_frame_samples` word read from
+`0x4010`. `seq` is an 8-bit per-route counter that wraps at 255.
+
+| Type | Direction | Route |
+|---|---|---|
+| `0x01` | MCU -> host | demodulated RX audio |
+| `0x02` | host -> MCU | speaker playback |
+| `0x03` | MCU -> host | microphone audio |
+| `0x04` | host -> MCU | TX audio injection |
+
+The host tracks each RX route independently and inserts silent frames for a
+sequence break (at most 32 per break), so consumers see a continuous timeline;
+duplicate sequence numbers are dropped. TX sequence numbers are assigned by the
+host at send time. Audio frames interleave with telemetry chunks on the same
+COBS stream and are dispatched independently of the telemetry cadence.
+
 ### v1 packet layout (1060 bytes)
 
 | Offset | Size | Field |

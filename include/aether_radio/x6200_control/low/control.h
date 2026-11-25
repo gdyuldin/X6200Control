@@ -457,7 +457,8 @@ AETHER_X6200CTRL_NO_EXPORT void x6200_control_invalidate_base_info(void);
  * extended I2C page. Discovery reads the read-only layout word (no magic page
  * needed), never changes firmware state, and is safe on an OEM image (it then
  * reports "not supported"). Enabling is one-way per boot and also switches the
- * flow decoder to the custom COBS framing.
+ * flow decoder to the custom COBS framing; it does not block and does not wait
+ * for telemetry (start x6200_flow_start() or read explicitly to consume data).
  */
 AETHER_X6200CTRL_API bool x6200_control_custom_discover(x6200_custom_caps_t *caps);
 AETHER_X6200CTRL_API bool x6200_control_custom_enable(const x6200_custom_caps_t *caps,
