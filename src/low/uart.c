@@ -223,23 +223,6 @@ void x6200_uart_flush()
     }
 }
 
-bool x6200_uart_set_flow_control(bool on)
-{
-    if (uart_fd < 0)
-        return false;
-
-    struct termios attr;
-    if (tcgetattr(uart_fd, &attr) < 0)
-        return false;
-
-    if (on)
-        attr.c_cflag |= CRTSCTS;
-    else
-        attr.c_cflag &= ~CRTSCTS;
-
-    return tcsetattr(uart_fd, TCSANOW, &attr) == 0;
-}
-
 bool x6200_uart_get_errors(x6200_uart_errors_t *out)
 {
     if (out == NULL || uart_fd < 0)

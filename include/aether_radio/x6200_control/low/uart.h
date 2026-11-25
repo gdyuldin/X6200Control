@@ -37,10 +37,6 @@ AETHER_X6200CTRL_NO_EXPORT ssize_t x6200_uart_read_some(void *buf, size_t nbytes
 AETHER_X6200CTRL_NO_EXPORT bool x6200_uart_write_all(const void *buf, size_t nbytes);
 AETHER_X6200CTRL_NO_EXPORT void x6200_uart_flush();
 
-/* Hardware RTS/CTS flow control. Off by default; enable only if the base drives
- * RTS/CTS, otherwise writes can stall forever on a floating CTS. */
-AETHER_X6200CTRL_NO_EXPORT bool x6200_uart_set_flow_control(bool on);
-
 typedef struct
 {
     uint32_t rx;
