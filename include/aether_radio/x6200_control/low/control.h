@@ -453,10 +453,11 @@ AETHER_X6200CTRL_API char* x6200_control_get_fw_version();
 AETHER_X6200CTRL_NO_EXPORT void x6200_control_invalidate_base_info(void);
 
 /*
- * Custom audio stream: capability discovery and enabling over the extended
- * I2C page. Discovery never changes firmware state and is safe on an OEM
- * image (it then reports "not supported"). Enabling is one-way per boot and
- * also switches the flow decoder to the custom COBS framing.
+ * Custom audio stream: layout/audio-parameter discovery and enabling over the
+ * extended I2C page. Discovery reads the read-only layout word (no magic page
+ * needed), never changes firmware state, and is safe on an OEM image (it then
+ * reports "not supported"). Enabling is one-way per boot and also switches the
+ * flow decoder to the custom COBS framing.
  */
 AETHER_X6200CTRL_API bool x6200_control_custom_discover(x6200_custom_caps_t *caps);
 AETHER_X6200CTRL_API bool x6200_control_custom_enable(const x6200_custom_caps_t *caps,

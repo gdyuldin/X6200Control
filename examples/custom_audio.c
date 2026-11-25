@@ -164,9 +164,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    printf("Custom stream: layout %u, caps 0x%08X, %u Hz, %u samples/frame\n",
-           caps.layout_version, caps.capabilities,
-           caps.audio_sample_rate, caps.audio_frame_samples);
+    printf("Custom stream: layout %u, %u Hz, %u samples/frame\n",
+           caps.layout_version, caps.audio_sample_rate, caps.audio_frame_samples);
 
     wav = fopen(wav_path, "wb");
     if (wav == NULL) {

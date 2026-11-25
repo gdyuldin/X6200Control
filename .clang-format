@@ -1,5 +1,28 @@
 ---
 BasedOnStyle: Microsoft
+# House style (as used by the sources): function and record/type braces go on
+# their own line, control-flow braces stay attached (K&R). Microsoft alone is
+# Allman and rewrites every control statement, so override it explicitly.
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterCaseLabel: false
+  AfterClass: true
+  AfterControlStatement: Never
+  AfterEnum: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterObjCDeclaration: false
+  AfterStruct: true
+  AfterUnion: true
+  AfterExternBlock: true
+  BeforeCatch: false
+  BeforeElse: false
+  BeforeLambdaBody: false
+  BeforeWhile: false
+  IndentBraces: false
+  SplitEmptyFunction: true
+  SplitEmptyRecord: true
+  SplitEmptyNamespace: true
 ColumnLimit: 100
 AlignEscapedNewlines: Left
 AlignTrailingComments: false

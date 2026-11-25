@@ -20,11 +20,24 @@
  * COBS framing. The default telemetry stream is unchanged.
  */
 
-#define X6200_EXT_MAGIC_ADDR     0x4000
-#define X6200_EXT_MAGIC          "R2RFE_FW"
-#define X6200_EXT_MAGIC_LEN      8u
-#define X6200_EXT_CAPS_ADDR      0x4008
-#define X6200_EXT_WORD_NOT_SENT  0xFFFFFFFFu
+#define X6200_EXT_MAGIC_ADDR       0x4000
+#define X6200_EXT_MAGIC            "R2RFE_FW"
+#define X6200_EXT_MAGIC_LEN        8u
+#define X6200_EXT_LAYOUT_ADDR      0x4008
+#define X6200_EXT_AUDIO_RATE_ADDR  0x400C
+#define X6200_EXT_AUDIO_FRAME_ADDR 0x4010
+#define X6200_EXT_WORD_NOT_SENT    0xFFFFFFFFu
+
+/*
+ * The extended page exposes one read-only block of three 32-bit little-endian
+ * words: layout version at X6200_EXT_LAYOUT_ADDR, host audio sample rate at
+ * X6200_EXT_AUDIO_RATE_ADDR and host audio samples per frame at
+ * X6200_EXT_AUDIO_FRAME_ADDR. The layout word is the only gate: 0 means there
+ * is no extended page (OEM or an older build) and the host stays on the default
+ * stream; X6200_CUSTOM_LAYOUT_VERSION means every feature below is available;
+ * any other value means the page must not be used. The version is never
+ * written. The host hardcodes the feature set of its own version.
+ */
 
 /*
  * Extended command block: one 32-bit word per command, written at
@@ -41,11 +54,7 @@
 #define X6200_EXT_CMD_SET_DEMOD_TAP 0x4114 /* cmd 5: demod tap source */
 #define X6200_EXT_CMD_SET_TELEMETRY 0x4118 /* cmd 6: telemetry profile */
 
-#define X6200_CUSTOM_LAYOUT_VERSION 2u
-#define X6200_CUSTOM_PROTO_VERSION  1u
-#define X6200_CUSTOM_CAP_PROTO_MASK 0x000000FFu
-#define X6200_CUSTOM_CAP_STREAM     0x00000100u
-#define X6200_CUSTOM_CAP_AUDIO      0x00000200u
+#define X6200_CUSTOM_LAYOUT_VERSION 1u
 
 /* cmd 1: the CESSB level field is a 0.1 dB value clamped to 60 (6.0 dB). */
 #define X6200_CESSB_LEVEL_MAX_TENTHS 60u
@@ -62,7 +71,6 @@
 typedef struct
 {
     uint32_t layout_version;
-    uint32_t capabilities;
     uint32_t audio_sample_rate;
     uint32_t audio_frame_samples;
 } x6200_custom_caps_t;

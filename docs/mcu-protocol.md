@@ -153,14 +153,29 @@ the v1 packet (1060 bytes) are both a multiple of 4 bytes.
 
 ## Extended I2C page (custom firmware)
 
-A custom base firmware exposes an extended register page. It is opened by
-writing the magic `R2RFE_FW` (8 bytes) at `X6200_EXT_MAGIC_ADDR` (`0x4000`);
-the capability block is read at `X6200_EXT_CAPS_ADDR` (`0x4008`). Commands are
-one 32-bit word per command at `X6200_EXT_CMD_BLOCK_ADDR + cmd * 4`
-(`0x4100 + cmd * 4`). A word equal to the MCU's shadow is not reprocessed, so
-re-sending is harmless; `0xFFFFFFFF` means "not sent/skip". The words are only
-applied while the magic page is open. On an OEM image the page is absent and
-these writes are ignored.
+A custom base firmware exposes an extended register page. It carries one
+read-only block of three 32-bit little-endian words:
+
+| Address | Word |
+|---|---|
+| `0x4008` | layout version |
+| `0x400C` | host audio sample rate, Hz |
+| `0x4010` | host audio samples per frame |
+
+The host reads the layout word at `0x4008` before opening the page (no magic
+needed). `0` means there is no extended page (OEM or an older build) and the
+host stays on the default stream; the value the host was built for (currently
+`1`) means every feature below is available; any other value means the page
+must not be used. There is no separate capabilities word and no stream protocol
+version — the layout word is the only gate. The version is never written; the
+host hardcodes the feature set of its own version.
+
+Commands are one 32-bit word per command at `X6200_EXT_CMD_BLOCK_ADDR + cmd * 4`
+(`0x4100 + cmd * 4`), and are only applied while the page is opened by writing
+the magic `R2RFE_FW` (8 bytes) at `X6200_EXT_MAGIC_ADDR` (`0x4000`). A word
+equal to the MCU's shadow is not reprocessed, so re-sending is harmless;
+`0xFFFFFFFF` means "not sent/skip". On an OEM image the page is absent and these
+writes are ignored.
 
 | cmd | Word | Address | Encoding |
 |---|---|---|---|

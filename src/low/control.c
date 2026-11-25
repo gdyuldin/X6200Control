@@ -8,19 +8,21 @@
  */
 
 #include "aether_radio/x6200_control/low/control.h"
+
 #include "aether_radio/x6200_control/low/flow.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+
 #include <linux/i2c-dev.h>
 #include <linux/i2c.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
 #include <sys/ioctl.h>
-#include <sys/time.h>
-#include <pthread.h>
+#include <unistd.h>
 
 #define REFRASH_TIMEOUT (1 * 1000)
 
@@ -80,14 +82,15 @@ static void i2c_close()
     i2c_fd = -1;
 }
 
-static bool i2c_comm(struct i2c_rdwr_ioctl_data *packets) {
+static bool i2c_comm(struct i2c_rdwr_ioctl_data *packets)
+{
     if (i2c_suspended)
         return false;
 
     bool success = false;
     pthread_mutex_lock(&i2c_mutex);
     for (size_t attempt = 0; attempt < 3; attempt++) {
-        if(ioctl(i2c_fd, I2C_RDWR, packets) >= 0) {
+        if (ioctl(i2c_fd, I2C_RDWR, packets) >= 0) {
             success = true;
             break;
         }
@@ -114,14 +117,12 @@ static bool send_regs(void *regs, size_t size)
         printf("Can't write to i2c, not opened\n");
         return false;
     }
-    struct i2c_msg messages[] = {
-        {
-            .addr = i2c_addr,
-            .flags = 0,
-            .buf = regs,
-            .len = size,
-        }
-    };
+    struct i2c_msg messages[] = {{
+        .addr = i2c_addr,
+        .flags = 0,
+        .buf = regs,
+        .len = size,
+    }};
     struct i2c_rdwr_ioctl_data packets = {
         .msgs = messages,
         .nmsgs = 1,
@@ -131,30 +132,29 @@ static bool send_regs(void *regs, size_t size)
 }
 
 /* Read `cnt` bytes starting at register `reg` (write address, then repeated-start read). */
-static bool get_regs(uint16_t reg, void *buf, uint16_t cnt) {
+static bool get_regs(uint16_t reg, void *buf, uint16_t cnt)
+{
     if (i2c_fd < 0) {
         printf("Can't read from i2c, not opened");
         return false;
     }
     reg = (reg & 0xFF) << 8 | (reg >> 8);
-    struct i2c_msg messages[] = {
-        {
-            .addr  = i2c_addr,
-            .flags = 0,
-            .len = 2,
-            .buf = (char*)&reg,
-        },
-        {
-            .addr  = i2c_addr,
-            .flags = I2C_M_RD,
-            .len   = cnt,
-            .buf   = buf,
-        }
-    };
+    struct i2c_msg messages[] = {{
+                                     .addr = i2c_addr,
+                                     .flags = 0,
+                                     .len = 2,
+                                     .buf = (char *)&reg,
+                                 },
+                                 {
+                                     .addr = i2c_addr,
+                                     .flags = I2C_M_RD,
+                                     .len = cnt,
+                                     .buf = buf,
+                                 }};
 
     struct i2c_rdwr_ioctl_data packets = {
-        .msgs      = messages,
-        .nmsgs     = 2,
+        .msgs = messages,
+        .nmsgs = 2,
     };
 
     return i2c_comm(&packets);
@@ -189,7 +189,7 @@ static bool base_info_read(void)
 
 bool x6200_control_init()
 {
-    if(!i2c_open()) {
+    if (!i2c_open()) {
         return false;
     }
     memset(&all_cmd, 0, sizeof(all_cmd));
@@ -250,8 +250,8 @@ bool x6200_control_init()
         printf("Wrong calibration data for open TX: %x\n", calibration_data.fullband_txe);
     }
     char calib_data_req[sizeof(calibration_data) + 2];
-    calib_data_req[0] = (X6200_REG_CALIB_WRITE >> 8) & 0xFF;  // 0xf0
-    calib_data_req[1] = (X6200_REG_CALIB_WRITE >> 0) & 0xFF;  // 0x00
+    calib_data_req[0] = (X6200_REG_CALIB_WRITE >> 8) & 0xFF; // 0xf0
+    calib_data_req[1] = (X6200_REG_CALIB_WRITE >> 0) & 0xFF; // 0x00
     memcpy(calib_data_req + 2, &calibration_data, sizeof(calibration_data));
     send_regs(calib_data_req, sizeof(calib_data_req));
 
@@ -275,16 +275,15 @@ bool x6200_control_init()
     all_cmd.arg[x6200_vfob_mode] = x6200_mode_lsb;
     all_cmd.arg[x6200_vfob_agc] = x6200_agc_auto;
 
-    all_cmd.arg[x6200_vi_vm] = (x6200_vi_vm_t){ .v={ .vfo=0 } }.i;
-    all_cmd.arg[x6200_rxfilter] = (x6200_rxfilter_t){ .v={.low=150, .high=2900} }.i;
+    all_cmd.arg[x6200_vi_vm] = (x6200_vi_vm_t){.v = {.vfo = 0}}.i;
+    all_cmd.arg[x6200_rxfilter] = (x6200_rxfilter_t){.v = {.low = 150, .high = 2900}}.i;
     all_cmd.arg[x6200_rxvol] = 5;
-    all_cmd.arg[x6200_rfg_txpwr] = (x6200_rfg_txpwr_t){ .v={.rfg=100, .txpwr=5} }.i;
+    all_cmd.arg[x6200_rfg_txpwr] = (x6200_rfg_txpwr_t){.v = {.rfg = 100, .txpwr = 5}}.i;
 
     if (!send_regs(&all_cmd, sizeof(all_cmd))) {
         printf("Can't write data to BASE\n");
         return false;
     };
-
 
     return true;
 }
@@ -323,7 +322,6 @@ bool x6200_control_cmd(x6200_cmd_enum_t cmd, uint32_t arg)
 
     return send_regs(&command, sizeof(command));
 }
-
 
 uint32_t x6200_control_get(x6200_cmd_enum_t cmd)
 {
@@ -431,8 +429,7 @@ bool x6200_control_set_band(uint32_t freq)
 {
     uint8_t band = band_index(freq);
 
-    if (band != cur_band)
-    {
+    if (band != cur_band) {
         cur_band = band;
 
         // x6200_control_cmd(x6200_vi_vm, cur_band << 8);
@@ -472,19 +469,21 @@ bool x6200_control_custom_discover(x6200_custom_caps_t *caps)
     if (caps == NULL)
         return false;
 
-    uint32_t raw[4];
+    uint32_t raw[3];
 
-    if (!get_regs(X6200_EXT_CAPS_ADDR, raw, sizeof(raw)))
+    if (!get_regs(X6200_EXT_LAYOUT_ADDR, raw, sizeof(raw))) {
+        printf("error getting X6200_EXT_LAYOUT_ADDR\n");
         return false;
+    }
 
     caps->layout_version = raw[0];
-    caps->capabilities = raw[1];
-    caps->audio_sample_rate = raw[2];
-    caps->audio_frame_samples = raw[3];
+    caps->audio_sample_rate = raw[1];
+    caps->audio_frame_samples = raw[2];
+
+    printf("layout_version: %u, audio_sample_rate: %u, audio_frame_samples: %u\n",
+           caps->layout_version, caps->audio_sample_rate, caps->audio_frame_samples);
 
     if (caps->layout_version != X6200_CUSTOM_LAYOUT_VERSION)
-        return false;
-    if ((caps->capabilities & X6200_CUSTOM_CAP_STREAM) == 0)
         return false;
     if (caps->audio_sample_rate == 0 || caps->audio_frame_samples == 0)
         return false;
@@ -524,8 +523,6 @@ bool x6200_control_custom_enable(const x6200_custom_caps_t *caps, uint32_t route
 {
     if (caps == NULL)
         return false;
-    if (routes != 0 && (caps->capabilities & X6200_CUSTOM_CAP_AUDIO) == 0)
-        return false;
 
     if (!ext_open_page())
         return false;
@@ -540,7 +537,7 @@ bool x6200_control_custom_enable(const x6200_custom_caps_t *caps, uint32_t route
 
 bool x6200_control_custom_set_tx_filter(int16_t low, int16_t high)
 {
-    x6200_tx_filter_t val = { .v = { .f_high = high, .f_low = low } };
+    x6200_tx_filter_t val = {.v = {.f_high = high, .f_low = low}};
 
     if (!ext_open_page())
         return false;
@@ -557,7 +554,7 @@ bool x6200_control_custom_set_cessb(bool on, float level_db)
     else if (tenths > (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS)
         tenths = (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS;
 
-    x6200_cessb_t val = { .v = { .on = on, .level = (uint8_t)tenths } };
+    x6200_cessb_t val = {.v = {.on = on, .level = (uint8_t)tenths}};
 
     if (!ext_open_page())
         return false;
@@ -574,7 +571,7 @@ bool x6200_control_custom_set_cw_peak(bool on, float q)
     else if (tenths > 0xFF)
         tenths = 0xFF;
 
-    x6200_cw_peak_t val = { .v = { .on = on, .q = (uint8_t)tenths } };
+    x6200_cw_peak_t val = {.v = {.on = on, .q = (uint8_t)tenths}};
 
     if (!ext_open_page())
         return false;
@@ -587,6 +584,5 @@ bool x6200_control_custom_set_demod_tap(x6200_demod_tap_t tap)
     if (!ext_open_page())
         return false;
 
-    return ext_write_word(X6200_EXT_CMD_SET_DEMOD_TAP,
-                          tap == X6200_DEMOD_TAP_AUDIO ? 1u : 0u);
+    return ext_write_word(X6200_EXT_CMD_SET_DEMOD_TAP, tap == X6200_DEMOD_TAP_AUDIO ? 1u : 0u);
 }
