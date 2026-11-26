@@ -144,7 +144,7 @@ int main(int argc, char **argv)
     float cw_peak_q = -1.0f;
     int16_t tx_filter_low = 0;
     int16_t tx_filter_high = 0;
-    const char *wav_path = "custom_audio.wav";
+    const char *wav_path = "ext_audio.wav";
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--v1") == 0) {
@@ -175,13 +175,13 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    x6200_custom_caps_t caps;
-    if (!x6200_control_custom_discover(&caps)) {
-        printf("Custom stream not supported, staying on the default stream\n");
+    x6200_ext_caps_t caps;
+    if (!x6200_control_ext_discover(&caps)) {
+        printf("Extended stream not supported, staying on the default stream\n");
         return 0;
     }
 
-    printf("Custom stream: layout %u, %u Hz, %u samples/frame\n", caps.layout_version,
+    printf("Extended stream: layout %u, %u Hz, %u samples/frame\n", caps.layout_version,
            caps.audio_sample_rate, caps.audio_frame_samples);
 
     wav = fopen(wav_path, "wb");
@@ -199,14 +199,14 @@ int main(int argc, char **argv)
 
     x6200_flow_set_audio_callback(on_audio, NULL);
 
-    if (!x6200_control_custom_enable(&caps, X6200_ROUTE_DEMOD)) {
-        printf("Failed to enable the custom stream\n");
+    if (!x6200_control_ext_enable(&caps, X6200_ROUTE_DEMOD)) {
+        printf("Failed to enable the extended stream\n");
         wav_finalize();
         return 1;
     }
 
     if (profile_v1) {
-        if (!x6200_control_custom_set_telemetry_profile(1)) {
+        if (!x6200_control_ext_set_telemetry_profile(1)) {
             printf("Failed to select telemetry profile 1\n");
             wav_finalize();
             return 1;
@@ -215,28 +215,28 @@ int main(int argc, char **argv)
     }
 
     if (set_tx_filter) {
-        if (!x6200_control_custom_set_tx_filter(tx_filter_low, tx_filter_high))
+        if (!x6200_control_ext_set_tx_filter(tx_filter_low, tx_filter_high))
             printf("Failed to set the TX filter\n");
         else
             printf("TX filter %d..%d Hz\n", tx_filter_low, tx_filter_high);
     }
 
     if (cessb_db >= 0.0f) {
-        if (!x6200_control_custom_set_cessb(true, cessb_db))
+        if (!x6200_control_ext_set_cessb(true, cessb_db))
             printf("Failed to set CESSB\n");
         else
             printf("CESSB enabled at %.1f dB\n", cessb_db);
     }
 
     if (cw_peak_q >= 0.0f) {
-        if (!x6200_control_custom_set_cw_peak(true, cw_peak_q))
+        if (!x6200_control_ext_set_cw_peak(true, cw_peak_q))
             printf("Failed to set the CW peak filter\n");
         else
             printf("CW peak filter enabled, Q %.1f\n", cw_peak_q);
     }
 
     if (tap_audio) {
-        if (!x6200_control_custom_set_demod_tap(X6200_DEMOD_TAP_AUDIO))
+        if (!x6200_control_ext_set_demod_tap(X6200_DEMOD_TAP_AUDIO))
             printf("Failed to select the audio demod tap\n");
         else
             printf("Demod tap: processed audio\n");
@@ -257,8 +257,8 @@ int main(int argc, char **argv)
 
     x6200_audio_stats_t stats;
     x6200_flow_get_audio_stats(&stats);
-    printf("audio: rx %u frames, %u gaps (%u silent), %u duplicates\n", stats.rx_frames,
-           stats.rx_gaps, stats.rx_silence_frames, stats.rx_duplicates);
+    printf("audio: rx %u frames, %u gaps (%u silent), %u dropped, drift %d ppm\n", stats.rx_frames,
+           stats.rx_gaps, stats.rx_silence_frames, stats.rx_dropped, stats.drift_ppm);
 
     wav_finalize();
     return 0;

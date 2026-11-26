@@ -438,7 +438,7 @@ bool x6200_control_set_band(uint32_t freq)
     return false;
 }
 
-/* Extended I2C page: the custom audio stream capabilities and commands. */
+/* Extended I2C page: the extended audio stream capabilities and commands. */
 
 static bool write_reg_block(uint16_t reg, const void *data, uint16_t len)
 {
@@ -464,7 +464,7 @@ static bool ext_write_word(uint16_t reg, uint32_t value)
     return write_reg_block(reg, &value, sizeof(value));
 }
 
-bool x6200_control_custom_discover(x6200_custom_caps_t *caps)
+bool x6200_control_ext_discover(x6200_ext_caps_t *caps)
 {
     if (caps == NULL)
         return false;
@@ -483,7 +483,7 @@ bool x6200_control_custom_discover(x6200_custom_caps_t *caps)
     printf("layout_version: %u, audio_sample_rate: %u, audio_frame_samples: %u\n",
            caps->layout_version, caps->audio_sample_rate, caps->audio_frame_samples);
 
-    if (caps->layout_version != X6200_CUSTOM_LAYOUT_VERSION)
+    if (caps->layout_version != X6200_EXT_LAYOUT_VERSION)
         return false;
     if (caps->audio_sample_rate == 0 || caps->audio_frame_samples == 0)
         return false;
@@ -491,7 +491,7 @@ bool x6200_control_custom_discover(x6200_custom_caps_t *caps)
     return true;
 }
 
-bool x6200_control_custom_set_routes(uint32_t routes)
+bool x6200_control_ext_set_routes(uint32_t routes)
 {
     if (routes == X6200_EXT_WORD_NOT_SENT)
         return false;
@@ -506,11 +506,11 @@ bool x6200_control_custom_set_routes(uint32_t routes)
     return true;
 }
 
-bool x6200_control_custom_set_telemetry_profile(uint32_t profile)
+bool x6200_control_ext_set_telemetry_profile(uint32_t profile)
 {
     if (profile == X6200_EXT_WORD_NOT_SENT)
         return false;
-    if (!x6200_flow_is_custom())
+    if (!x6200_flow_is_ext())
         return false;
 
     if (!ext_open_page())
@@ -519,7 +519,7 @@ bool x6200_control_custom_set_telemetry_profile(uint32_t profile)
     return ext_write_word(X6200_EXT_CMD_SET_TELEMETRY, (profile & 0xFFu) == 1u ? 1u : 0u);
 }
 
-bool x6200_control_custom_enable(const x6200_custom_caps_t *caps, uint32_t routes)
+bool x6200_control_ext_enable(const x6200_ext_caps_t *caps, uint32_t routes)
 {
     if (caps == NULL)
         return false;
@@ -529,13 +529,13 @@ bool x6200_control_custom_enable(const x6200_custom_caps_t *caps, uint32_t route
     if (!ext_write_word(X6200_EXT_CMD_SET_STREAM, 1))
         return false;
 
-    if (!x6200_flow_enter_custom(caps, routes))
+    if (!x6200_flow_enter_ext(caps, routes))
         return false;
 
-    return x6200_control_custom_set_routes(routes);
+    return x6200_control_ext_set_routes(routes);
 }
 
-bool x6200_control_custom_set_tx_filter(int16_t low, int16_t high)
+bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high)
 {
     x6200_tx_filter_t val = {.v = {.f_high = high, .f_low = low}};
 
@@ -545,7 +545,7 @@ bool x6200_control_custom_set_tx_filter(int16_t low, int16_t high)
     return ext_write_word(X6200_EXT_CMD_SET_TX_FILTER, val.i);
 }
 
-bool x6200_control_custom_set_cessb(bool on, float level_db)
+bool x6200_control_ext_set_cessb(bool on, float level_db)
 {
     int32_t tenths = (int32_t)(level_db * 10.0f + 0.5f);
 
@@ -562,7 +562,7 @@ bool x6200_control_custom_set_cessb(bool on, float level_db)
     return ext_write_word(X6200_EXT_CMD_SET_CESSB, val.i);
 }
 
-bool x6200_control_custom_set_cw_peak(bool on, float q)
+bool x6200_control_ext_set_cw_peak(bool on, float q)
 {
     int32_t tenths = (int32_t)(q * 10.0f + 0.5f);
 
@@ -579,7 +579,7 @@ bool x6200_control_custom_set_cw_peak(bool on, float q)
     return ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
 }
 
-bool x6200_control_custom_set_demod_tap(x6200_demod_tap_t tap)
+bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap)
 {
     if (!ext_open_page())
         return false;

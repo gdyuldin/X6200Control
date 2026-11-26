@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 /*
- * Custom audio stream, see the base firmware's
+ * Extended audio stream, see the base firmware's
  * docs/custom-audio-protocol.md and docs/host-protocol.md.
  *
  * Control lives on the extended I2C page, data on the USART2 flow link using
@@ -34,7 +34,7 @@
  * X6200_EXT_AUDIO_RATE_ADDR and host audio samples per frame at
  * X6200_EXT_AUDIO_FRAME_ADDR. The layout word is the only gate: 0 means there
  * is no extended page (OEM or an older build) and the host stays on the default
- * stream; X6200_CUSTOM_LAYOUT_VERSION means every feature below is available;
+ * stream; X6200_EXT_LAYOUT_VERSION means every feature below is available;
  * any other value means the page must not be used. The version is never
  * written. The host hardcodes the feature set of its own version.
  */
@@ -54,7 +54,7 @@
 #define X6200_EXT_CMD_SET_DEMOD_TAP 0x4114 /* cmd 5: demod tap source */
 #define X6200_EXT_CMD_SET_TELEMETRY 0x4118 /* cmd 6: telemetry profile */
 
-#define X6200_CUSTOM_LAYOUT_VERSION 1u
+#define X6200_EXT_LAYOUT_VERSION 1u
 
 /* cmd 1: the CESSB level field is a 0.1 dB value clamped to 60 (6.0 dB). */
 #define X6200_CESSB_LEVEL_MAX_TENTHS 60u
@@ -64,8 +64,8 @@
  * The payload bound is generous enough for the current 552-byte telemetry
  * packet and a future larger one, as well as multi-kilobyte audio frames.
  */
-#define X6200_CUSTOM_MAX_PAYLOAD  4096u
-#define X6200_CUSTOM_MAX_ENCODED(n) ((n) + ((n) / 254u) + 1u)
+#define X6200_EXT_MAX_PAYLOAD  4096u
+#define X6200_EXT_MAX_ENCODED(n) ((n) + ((n) / 254u) + 1u)
 #define X6200_TELEM_CHUNK_HEADER  4u
 
 typedef struct
@@ -73,7 +73,7 @@ typedef struct
     uint32_t layout_version;
     uint32_t audio_sample_rate;
     uint32_t audio_frame_samples;
-} x6200_custom_caps_t;
+} x6200_ext_caps_t;
 
 typedef enum
 {

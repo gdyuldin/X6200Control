@@ -102,7 +102,7 @@ calibrated ranges above. `x6200_control_init()` enables it on startup.
 ## Telemetry flow (UART)
 
 The base/MCU streams telemetry packets to the host over the flow UART
-(`/dev/ttyS1`) together with hardware-key reports and, optionally, the custom
+(`/dev/ttyS1`) together with hardware-key reports and, optionally, the extended
 COBS audio stream. Every packet starts with a 4-byte magic sent as the bytes
 `AA 55 55 <ver>`; the last byte selects the packet version. As a little-endian
 word that is `0x005555AA | (ver << 24)`, so the host accepts a packet when
@@ -110,7 +110,7 @@ word that is `0x005555AA | (ver << 24)`, so the host accepts a packet when
 
 | `ver` | Packet | Framing |
 |---|---|---|
-| `0xAA` | OEM (`x6200_flow_t`) | SLIP (default), or COBS chunks in the custom stream |
+| `0xAA` | OEM (`x6200_flow_t`) | SLIP (default), or COBS chunks in the extended stream |
 | `0x00` | v1 (`x6200_telemetry_flow_v1_t`) | COBS chunks only |
 
 Both packets end with a 32-bit `crc` computed over the preceding words with
@@ -120,7 +120,7 @@ the v1 packet (1060 bytes) are both a multiple of 4 bytes.
 ### Framing
 
 * Default stream: SLIP, terminator `0xC0`, `0xC0 -> DB DC`, `0xDB -> DB DD`.
-* Custom stream: COBS frames terminated by `0x00`. Telemetry is carried in
+* Extended stream: COBS frames terminated by `0x00`. Telemetry is carried in
   chunks of frame type `0x10`: payload `[type][id][off_lo][off_hi][data...]`,
   where `id` identifies the packet and `off` is the byte offset of `data` within
   the whole packet. Chunking bounds worst-case latency so audio frames are not
@@ -128,7 +128,7 @@ the v1 packet (1060 bytes) are both a multiple of 4 bytes.
   packet; the first four data bytes determine the version hence the expected
   size.
 
-### Audio frames (custom stream)
+### Audio frames (extended stream)
 
 An audio frame is `[type][seq][samples...]`; `samples` are little-endian
 `int16_t` mono PCM, and their count is the `audio_frame_samples` word read from
@@ -141,11 +141,14 @@ An audio frame is `[type][seq][samples...]`; `samples` are little-endian
 | `0x03` | MCU -> host | microphone audio |
 | `0x04` | host -> MCU | TX audio injection |
 
-The host tracks each RX route independently and inserts silent frames for a
-sequence break (at most 32 per break), so consumers see a continuous timeline;
-duplicate sequence numbers are dropped. TX sequence numbers are assigned by the
-host at send time. Audio frames interleave with telemetry chunks on the same
-COBS stream and are dispatched independently of the telemetry cadence.
+Only one route is active per direction at a time (`seq` is therefore tracked
+once). The host inserts silent frames for a transport sequence break (missing
+frames on the link, at most 32 per break), so consumers see a continuous
+timeline; duplicate sequence numbers are not expected. Frames the consumer is
+too slow to drain from the delivery buffers are dropped instead (not repaired),
+reported as `rx_dropped`. TX sequence numbers are assigned by the host at send
+time. Audio frames interleave with telemetry chunks on the same COBS stream and
+are delivered on a dedicated thread, independently of the telemetry cadence.
 
 ### v1 packet layout (1060 bytes)
 
@@ -170,9 +173,9 @@ COBS stream and are dispatched independently of the telemetry cadence.
 | +0x41c | 4 | `hkey` |
 | +0x420 | 4 | `crc` |
 
-## Extended I2C page (custom firmware)
+## Extended I2C page (extended firmware)
 
-A custom base firmware exposes an extended register page. It carries one
+An extended base firmware exposes an extended register page. It carries one
 read-only block of three 32-bit little-endian words:
 
 | Address | Word |
@@ -201,15 +204,15 @@ writes are ignored.
 | 0 | TX filter | `0x4100` | `f_low` (HPF/lower edge) in bits16..31, `f_high` (LPF/upper edge) in bits0..15, each `int16` Hz; passed to `Sdr_Tx_SetFilterFreq` |
 | 1 | CESSB | `0x4104` | bit0 = enable, bits8..15 = level in 0.1 dB, clamped to 60 (6.0 dB) |
 | 2 | CW peak | `0x4108` | bit0 = enable, bits8..15 = Q in 0.1; the SDR setter clamps |
-| 3 | stream mode | `0x410C` | bits0..7: `1` = custom COBS framing, otherwise default (SLIP) |
+| 3 | stream mode | `0x410C` | bits0..7: `1` = extended COBS framing, otherwise default (SLIP) |
 | 4 | host-audio routes | `0x4110` | bits0..3 = mask: DEMOD, PLAY, MIC, TXIN |
 | 5 | demod tap | `0x4114` | bits0..7: `1` = processed audio, otherwise raw demodulator output |
 | 6 | telemetry profile | `0x4118` | bits0..7: `1` = v1 packet, otherwise OEM (see below) |
 
-### Telemetry profile (custom command 6)
+### Telemetry profile (extended command 6)
 
 Written on the extended page at `X6200_EXT_CMD_SET_TELEMETRY` (`0x4118`); the low
 byte selects the profile: `0` = OEM packet, `1` = v1 packet. Selecting `1`
-requires the custom COBS framing (the base switches the stream mode itself) and
+requires the extended COBS framing (the base switches the stream mode itself) and
 is one-way until the base firmware is reflashed. The host sends it only once the
-custom stream is active.
+extended stream is active.

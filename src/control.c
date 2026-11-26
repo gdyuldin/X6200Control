@@ -195,10 +195,7 @@ void x6200_control_atu_tune(bool on)
 
 void x6200_control_poweroff()
 {
-    uint32_t prev = x6200_control_get(x6200_sple_atue_trx);
-    uint32_t next = prev | x6200_power_off;
-
-    x6200_control_cmd(x6200_sple_atue_trx, next);
+    x6200_control_host_cmd(X6200_HOST_CMD_POWER_OFF);
     sleep(1);
 
     /* Send poweroff to init process */

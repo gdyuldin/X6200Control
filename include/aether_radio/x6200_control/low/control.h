@@ -10,7 +10,7 @@
 #pragma once
 
 #include "aether_radio/x6200_control/api.h"
-#include "aether_radio/x6200_control/low/custom_protocol.h"
+#include "aether_radio/x6200_control/low/ext_protocol.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -293,7 +293,7 @@ I2C_REG_T({
     uint16_t high;          // bits 16..31
 }) x6200_ssb_filter_t;
 
-/* Extended-page words (custom firmware). See custom_protocol.h / X6200_EXT_CMD_*. */
+/* Extended-page words (extended firmware). See ext_protocol.h / X6200_EXT_CMD_*. */
 
 I2C_REG_T({
     int16_t f_high;         // bits 0..15  LPF cutoff (upper passband edge)
@@ -453,40 +453,39 @@ AETHER_X6200CTRL_API char* x6200_control_get_fw_version();
 AETHER_X6200CTRL_NO_EXPORT void x6200_control_invalidate_base_info(void);
 
 /*
- * Custom audio stream: layout/audio-parameter discovery and enabling over the
+ * Extended audio stream: layout/audio-parameter discovery and enabling over the
  * extended I2C page. Discovery reads the read-only layout word (no magic page
  * needed), never changes firmware state, and is safe on an OEM image (it then
  * reports "not supported"). Enabling is one-way per boot and also switches the
- * flow decoder to the custom COBS framing; it does not block and does not wait
+ * flow decoder to the extended COBS framing; it does not block and does not wait
  * for telemetry (start x6200_flow_start() or read explicitly to consume data).
  */
-AETHER_X6200CTRL_API bool x6200_control_custom_discover(x6200_custom_caps_t *caps);
-AETHER_X6200CTRL_API bool x6200_control_custom_enable(const x6200_custom_caps_t *caps,
-                                                      uint32_t routes);
-AETHER_X6200CTRL_API bool x6200_control_custom_set_routes(uint32_t routes);
+AETHER_X6200CTRL_API bool x6200_control_ext_discover(x6200_ext_caps_t *caps);
+AETHER_X6200CTRL_API bool x6200_control_ext_enable(const x6200_ext_caps_t *caps, uint32_t routes);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_routes(uint32_t routes);
 
 /*
  * Select the telemetry packet profile: 0 = OEM, 1 = v1 (COBS-only). Sent as
- * custom command 6 on the extended page and only accepted while the custom
+ * extended command 6 on the extended page and only accepted while the extended
  * stream is active. The change is one-way until the base firmware is reflashed.
  */
-AETHER_X6200CTRL_API bool x6200_control_custom_set_telemetry_profile(uint32_t profile);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_telemetry_profile(uint32_t profile);
 
 /*
- * Extended-page TX/DSP controls (custom firmware only; no effect on an OEM
+ * Extended-page TX/DSP controls (extended firmware only; no effect on an OEM
  * image). Each writes one command word on the extended page.
  *
  *   tx filter  : band-pass edges in Hz (low = lower/HPF edge, high = upper/LPF
  *                edge); negative values are allowed for SSB-style offsets.
  *   cessb      : enable + level in dB, clamped to 6.0 dB by the base.
  *   cw peak    : enable + resonator Q (0.1 steps); the SDR setter clamps.
- *   demod tap  : source of the custom stream's demod frame (only meaningful
- *                while the custom stream is active).
+ *   demod tap  : source of the extended stream's demod frame (only meaningful
+ *                while the extended stream is active).
  */
-AETHER_X6200CTRL_API bool x6200_control_custom_set_tx_filter(int16_t low, int16_t high);
-AETHER_X6200CTRL_API bool x6200_control_custom_set_cessb(bool on, float level_db);
-AETHER_X6200CTRL_API bool x6200_control_custom_set_cw_peak(bool on, float q);
-AETHER_X6200CTRL_API bool x6200_control_custom_set_demod_tap(x6200_demod_tap_t tap);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cessb(bool on, float level_db);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak(bool on, float q);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap);
 
 AETHER_X6200CTRL_NO_EXPORT void i2c_lock();
 AETHER_X6200CTRL_NO_EXPORT void i2c_unlock();

@@ -10,7 +10,7 @@
 #pragma once
 
 #include "aether_radio/x6200_control/api.h"
-#include "aether_radio/x6200_control/low/custom_protocol.h"
+#include "aether_radio/x6200_control/low/ext_protocol.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -101,7 +101,7 @@ typedef struct __attribute__((__packed__))
 #define X6200_TELEMETRY_VERSION_V1 0x00u
 #define X6200_TELEMETRY_FLOW_V1_FFT_BINS 1024u
 
-/* Telemetry v1 packet (version 0). Sent only over the custom COBS stream when
+/* Telemetry v1 packet (version 0). Sent only over the extended COBS stream when
  * telemetry profile 1 is selected; see docs/mcu-protocol.md. */
 typedef struct __attribute__((__packed__))
 {
@@ -153,17 +153,22 @@ typedef struct
 #define X6200_AUDIO_MAX_GAP_FRAMES 32u
 
 /* Stream statistics. All counters are cumulative until
- * x6200_flow_reset_audio_stats(). `rx_gaps` counts sequence discontinuities;
- * `rx_silence_frames` counts the silent frames synthesized for them (bounded
- * per gap). */
+ * x6200_flow_reset_audio_stats(). `rx_gaps` counts transport sequence
+ * discontinuities and `rx_silence_frames` the silent frames synthesized for
+ * them (bounded per gap); `rx_dropped` counts frames lost locally because a
+ * consumer did not keep up with the delivery buffers. `drift_ppm` is the
+ * estimated host/MCU audio clock delta in parts per million (positive = MCU
+ * faster); it is 0 until enough RX audio has been observed and is frozen while
+ * the radio transmits. */
 typedef struct
 {
     uint32_t rx_frames;
     uint32_t rx_silence_frames;
     uint32_t rx_gaps;
-    uint32_t rx_duplicates;
+    uint32_t rx_dropped;
     uint32_t tx_frames;
     uint32_t tx_dropped;
+    int32_t drift_ppm;
 } x6200_audio_stats_t;
 
 /* Functions */
@@ -185,10 +190,13 @@ AETHER_X6200CTRL_API bool x6200_flow_read_telemetry(x6200_telemetry_t *pack);
 /*
  * Library-owned stream threads. After a successful x6200_flow_start() the
  * library reads the UART continuously and keeps consuming telemetry, keys and
- * audio even when the application does not poll. Audio callbacks are invoked
- * as frames arrive (no telemetry-dependent pacing); telemetry callbacks are
- * dispatched on a separate thread so a slow telemetry consumer cannot delay
- * audio.
+ * audio even when the application does not poll. Telemetry callbacks are
+ * dispatched on their own thread so a slow telemetry consumer cannot delay
+ * audio. Audio frames are handed to a dedicated dispatcher thread through a
+ * pair of delivery buffers: the reader never calls the audio callback itself,
+ * so a slow consumer cannot stall UART parsing. If the consumer falls behind,
+ * new frames are dropped (counted in rx_dropped) rather than the reader
+ * blocking, so the delivered stream stays linear.
  *
  * Callbacks must not call the blocking flow_read*() functions or
  * x6200_flow_start()/x6200_flow_stop()/x6200_flow_restart(). Sample pointers
@@ -199,13 +207,16 @@ AETHER_X6200CTRL_API void x6200_flow_stop(void);
 AETHER_X6200CTRL_API bool x6200_flow_is_running(void);
 
 /*
- * Custom audio stream (COBS framing). Entering is one-way per firmware boot.
- * x6200_flow_enter_custom() only configures the decoder; it does not read the
- * port or wait for a packet.
+ * Extended audio stream (COBS framing). Entering is one-way per firmware boot.
+ * x6200_flow_enter_ext() only configures the decoder; it does not read the
+ * port or wait for a packet. Call it before x6200_flow_start(): the delivery
+ * buffers are sized from the negotiated frame length.
  *
- * RX frames are checked against the per-route 8-bit sequence. A gap is filled
- * with silent frames (at most X6200_AUDIO_MAX_GAP_FRAMES, 32) before the new
- * frame is delivered; a duplicate is dropped.
+ * Only one route is active per direction at a time. RX frames are checked
+ * against the per-route 8-bit sequence; a transport gap (missing frames on the
+ * link) is repaired with silent frames (at most X6200_AUDIO_MAX_GAP_FRAMES, 32)
+ * before the new frame is delivered, so consumers see a continuous timeline.
+ * Frames lost to a slow consumer (rx_dropped) are not repaired.
  */
 typedef void (*x6200_audio_callback_t)(x6200_audio_route_t route, uint8_t seq,
                                        const int16_t *samples, size_t count, void *user);
@@ -215,20 +226,69 @@ typedef void (*x6200_telemetry_callback_t)(const x6200_telemetry_t *pack, void *
 AETHER_X6200CTRL_API void x6200_flow_set_audio_callback(x6200_audio_callback_t cb, void *user);
 AETHER_X6200CTRL_API void x6200_flow_set_telemetry_callback(x6200_telemetry_callback_t cb,
                                                             void *user);
-AETHER_X6200CTRL_API bool x6200_flow_enter_custom(const x6200_custom_caps_t *caps, uint32_t routes);
+AETHER_X6200CTRL_API bool x6200_flow_enter_ext(const x6200_ext_caps_t *caps, uint32_t routes);
 AETHER_X6200CTRL_API void x6200_flow_set_routes(uint32_t routes);
-AETHER_X6200CTRL_API bool x6200_flow_is_custom(void);
+AETHER_X6200CTRL_API bool x6200_flow_is_ext(void);
 AETHER_X6200CTRL_API uint32_t x6200_flow_frame_samples(void);
 
 /*
- * Queue one TX frame for a custom route. While the stream is started the
- * library-owned writer thread sends it (sequence assigned at send time); with
- * the stream stopped the call writes synchronously. `count` must equal
- * x6200_flow_frame_samples(). The route must be enabled in the mask. A full
- * queue drops its oldest frame.
+ * Audio handle: one object for the whole stream. A route is a direction's mode
+ * (RX: DEMOD or MIC, TX: PLAY or TXIN), so open() takes one route per direction
+ * (0 means "off"); PLAY and TXIN cannot be active together. The library owns
+ * UART timing: set_tx() selects the TX route and the library paces the frames
+ * to the negotiated rate (sending silence on underrun), so the caller only
+ * feeds PCM. The caller resamples to x6200_flow_audio_rate() itself.
+ *
+ * x6200_flow_audio_open() requires the extended stream to be enabled and the flow
+ * not started yet. Only one handle may be open at a time.
  */
-AETHER_X6200CTRL_API bool x6200_flow_send_audio(x6200_audio_route_t route, const int16_t *samples,
-                                                size_t count);
+typedef struct x6200_flow_audio x6200_flow_audio_t;
+
+typedef enum
+{
+    X6200_AUDIO_OK = 0,
+    X6200_AUDIO_ERR_ARGS = -1,
+    X6200_AUDIO_ERR_HANDLE = -2,
+    X6200_AUDIO_ERR_ROUTE = -3,
+    X6200_AUDIO_ERR_NOT_EXT = -4,
+    X6200_AUDIO_ERR_NOT_RUNNING = -5,
+    X6200_AUDIO_ERR_TIMEOUT = -6,
+    X6200_AUDIO_ERR_SUSPENDED = -7,
+    X6200_AUDIO_ERR_UART = -8,
+} x6200_audio_error_t;
+
+/* Event delivered on the audio dispatcher thread. STREAM_START fires on the
+ * first frame of a new RX stream (open or after set_rx), so the caller can
+ * reset its resampler / DSP state. */
+#define X6200_AUDIO_EVENT_STREAM_START 0x1u
+typedef void (*x6200_audio_event_callback_t)(x6200_audio_route_t route, uint32_t events,
+                                             void *user);
+
+AETHER_X6200CTRL_API x6200_flow_audio_t *x6200_flow_audio_open(x6200_audio_route_t rx,
+                                                               x6200_audio_route_t tx);
+AETHER_X6200CTRL_API void x6200_flow_audio_close(x6200_flow_audio_t *h);
+AETHER_X6200CTRL_API void x6200_flow_audio_set_event_callback(x6200_flow_audio_t *h,
+                                                              x6200_audio_event_callback_t cb,
+                                                              void *user);
+AETHER_X6200CTRL_API uint32_t x6200_flow_audio_rate(void);
+
+/* Switch a direction's route: the queue/buffers for that direction are cleared
+ * and the next RX frame raises STREAM_START again. */
+AETHER_X6200CTRL_API int x6200_flow_audio_set_rx(x6200_flow_audio_t *h, x6200_audio_route_t route);
+AETHER_X6200CTRL_API int x6200_flow_audio_set_tx(x6200_flow_audio_t *h, x6200_audio_route_t route);
+
+/*
+ * Feed TX PCM at x6200_flow_audio_rate(), any count: the library buffers the
+ * partial frame and sends whole frames. Returns the number of samples accepted
+ * (>= 0, may be short of `count`) or a negative x6200_audio_error_t. A full
+ * queue is waited on for timeout_ms (0 = no wait, < 0 = forever) and the call
+ * returns X6200_AUDIO_ERR_TIMEOUT; the caller retries with the remaining
+ * samples. Draining blocks for timeout_ms until the queue and the in-flight
+ * frame are sent.
+ */
+AETHER_X6200CTRL_API int x6200_flow_audio_write(x6200_flow_audio_t *h, const int16_t *samples,
+                                                size_t count, int timeout_ms);
+AETHER_X6200CTRL_API int x6200_flow_audio_drain(x6200_flow_audio_t *h, int timeout_ms);
 
 AETHER_X6200CTRL_API void x6200_flow_get_audio_stats(x6200_audio_stats_t *out);
 AETHER_X6200CTRL_API void x6200_flow_reset_audio_stats(void);
