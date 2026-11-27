@@ -435,7 +435,6 @@ AETHER_X6200CTRL_API bool x6200_control_init();
 AETHER_X6200CTRL_API bool x6200_control_cmd(x6200_cmd_enum_t cmd, uint32_t arg);
 AETHER_X6200CTRL_API bool x6200_control_host_cmd(uint16_t data);
 AETHER_X6200CTRL_API void x6200_control_idle();
-AETHER_X6200CTRL_API bool x6200_control_set_band(uint32_t freq);
 AETHER_X6200CTRL_API uint32_t x6200_control_get(x6200_cmd_enum_t cmd);
 
 /*

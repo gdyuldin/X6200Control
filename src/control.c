@@ -25,15 +25,6 @@ void x6200_control_vfo_mode_set(x6200_vfo_t vfo, x6200_mode_t mode)
 
 void x6200_control_vfo_freq_set(x6200_vfo_t vfo, uint32_t freq)
 {
-    // if (vfo == fg_vfo)
-    // {
-    //     if (x6200_control_set_band(freq)) {
-    //         // Seems, BASE switches to VFO-A, when band was changed.
-    //         // Force switch to active VFO.
-    //         x6200_control_vfo_set(fg_vfo);
-    //     }
-    // }
-
     if (vfo == X6200_VFO_A)
     {
         x6200_control_cmd(x6200_vfoa_freq, freq);
