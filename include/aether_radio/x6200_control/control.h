@@ -157,11 +157,19 @@ AETHER_X6200CTRL_API bool x6200_control_ext_set_routes(uint32_t routes);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_telemetry_profile(uint32_t profile);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap);
 
-/* Extended firmware controls */
+/* Extended firmware controls. The single-field setters merge into the last
+ * word sent, so siblings keep their previous value (0 before the first
+ * full-word call); use the full setters to establish a known initial state. */
 
 AETHER_X6200CTRL_API bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_tx_filter_low(int16_t low);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_tx_filter_high(int16_t high);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_cessb(bool on, float level_db);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cessb_enable(bool on);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cessb_level(float level_db);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak(bool on, float q);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak_enable(bool on);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak_q(float q);
 
 /* Firmware (base/MCU) upgrade over the UART. */
 

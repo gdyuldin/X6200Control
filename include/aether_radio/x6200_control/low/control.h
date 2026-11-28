@@ -17,6 +17,8 @@
 
 #define I2C_REG_T(fields) typedef union { uint32_t i; struct fields v; }
 
+
+
 /*
  * MCU command block.
  *
@@ -284,14 +286,9 @@ I2C_REG_T({
 }) x6200_biasdrive_biasfinal_t;
 
 I2C_REG_T({
-    uint16_t high;          // bits 0..15
-    uint16_t low;           // bits 16..31
+    int16_t high;          // bits 0..15
+    int16_t low;           // bits 16..31
 }) x6200_rxfilter_t;
-
-I2C_REG_T({
-    uint16_t low;           // bits 0..15
-    uint16_t high;          // bits 16..31
-}) x6200_ssb_filter_t;
 
 /* Extended-page words (extended firmware). See ext_protocol.h / X6200_EXT_CMD_*. */
 
@@ -453,6 +450,10 @@ AETHER_X6200CTRL_NO_EXPORT void x6200_control_invalidate_base_info(void);
 
 AETHER_X6200CTRL_NO_EXPORT bool x6200_control_ext_read_layout(x6200_ext_caps_t *caps);
 AETHER_X6200CTRL_NO_EXPORT bool x6200_control_ext_write_word(uint16_t reg, uint32_t value);
+
+/* Last value sent for one extended command word; the ext analogue of
+ * x6200_control_get(). Returns 0 for an address outside the command block. */
+AETHER_X6200CTRL_NO_EXPORT uint32_t x6200_control_ext_get_word(uint16_t reg);
 
 AETHER_X6200CTRL_NO_EXPORT void i2c_lock();
 AETHER_X6200CTRL_NO_EXPORT void i2c_unlock();

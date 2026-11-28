@@ -56,6 +56,8 @@
 #define X6200_EXT_CMD_SET_DEMOD_TAP 0x4114 /* cmd 5: demod tap source */
 #define X6200_EXT_CMD_SET_TELEMETRY 0x4118 /* cmd 6: telemetry profile */
 
+#define X6200_EXT_CMD_COUNT 7u
+
 #define X6200_EXT_LAYOUT_VERSION 1u
 
 /* cmd 1: the CESSB level field is a 0.1 dB value clamped to 60 (6.0 dB). */

@@ -58,6 +58,13 @@ static x6200_base_info_t base_info_cache;
 static bool base_info_valid = false;
 static pthread_mutex_t base_info_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/* Last value sent per extended command word. The MCU applies a word only if it
+ * differs from its own shadow and the words are write-only, so single-field
+ * setters merge into this cache instead of reading the MCU. Zeroed on init:
+ * until a full-word setter runs, siblings read as 0 (disabled/0). */
+static uint32_t ext_cmd_shadow[X6200_EXT_CMD_COUNT];
+static pthread_mutex_t ext_shadow_mutex = PTHREAD_MUTEX_INITIALIZER;
+
 static bool i2c_open()
 {
     i2c_fd = open("/dev/i2c-0", O_RDWR);
@@ -191,6 +198,10 @@ bool x6200_control_init()
         return false;
     }
     memset(&all_cmd, 0, sizeof(all_cmd));
+
+    pthread_mutex_lock(&ext_shadow_mutex);
+    memset(ext_cmd_shadow, 0, sizeof(ext_cmd_shadow));
+    pthread_mutex_unlock(&ext_shadow_mutex);
 
     // Wait for the MCU/baseband to signal "ready" (register 0x2000).
     uint8_t val;
@@ -401,10 +412,50 @@ bool x6200_control_ext_read_layout(x6200_ext_caps_t *caps)
     return true;
 }
 
-bool x6200_control_ext_write_word(uint16_t reg, uint32_t value)
+static uint32_t *ext_cmd_shadow_slot(uint16_t reg)
+{
+    if (reg < X6200_EXT_CMD_BLOCK_ADDR || reg > X6200_EXT_CMD_SET_TELEMETRY)
+        return NULL;
+    if ((reg - X6200_EXT_CMD_BLOCK_ADDR) % 4u != 0u)
+        return NULL;
+
+    return &ext_cmd_shadow[(reg - X6200_EXT_CMD_BLOCK_ADDR) / 4u];
+}
+
+static bool ext_write_word_raw(uint16_t reg, uint32_t value)
 {
     if (!write_reg_block(X6200_EXT_MAGIC_ADDR, X6200_EXT_MAGIC, X6200_EXT_MAGIC_LEN))
         return false;
 
     return write_reg_block(reg, &value, (uint16_t)sizeof(value));
+}
+
+/* Lock order: ext_shadow_mutex -> i2c_mutex (taken inside send_regs). */
+bool x6200_control_ext_write_word(uint16_t reg, uint32_t value)
+{
+    bool ok;
+
+    pthread_mutex_lock(&ext_shadow_mutex);
+    ok = ext_write_word_raw(reg, value);
+    if (ok) {
+        uint32_t *shadow = ext_cmd_shadow_slot(reg);
+        if (shadow != NULL)
+            *shadow = value;
+    }
+    pthread_mutex_unlock(&ext_shadow_mutex);
+
+    return ok;
+}
+
+uint32_t x6200_control_ext_get_word(uint16_t reg)
+{
+    uint32_t *shadow;
+    uint32_t value;
+
+    pthread_mutex_lock(&ext_shadow_mutex);
+    shadow = ext_cmd_shadow_slot(reg);
+    value = shadow != NULL ? *shadow : 0u;
+    pthread_mutex_unlock(&ext_shadow_mutex);
+
+    return value;
 }

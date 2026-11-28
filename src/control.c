@@ -83,66 +83,24 @@ void x6200_control_spmode_set(bool phone)
 
 /* Filters */
 
-void x6200_control_ssb_filter_set_set(uint16_t low, uint16_t high)
-{
-    x6200_ssb_filter_t val = { .v = { .low = low, .high = high } };
-    x6200_control_cmd(x6200_filter_ssb, val.i);
-    // x6200_control_cmd(x6200_filter_ssb_2, val);
-}
-
-void set_rx_filters(uint32_t val)
-{
-    switch (vfo_modes[fg_vfo])
-    {
-    case x6200_mode_lsb:
-    case x6200_mode_lsb_dig:
-    case x6200_mode_usb:
-    case x6200_mode_usb_dig:
-        x6200_control_cmd(x6200_rxfilter, val);
-        x6200_control_cmd(x6200_filter_ssb, val);
-        break;
-    case x6200_mode_cw:
-    case x6200_mode_cwr:
-        x6200_control_cmd(x6200_rxfilter, val);
-        x6200_control_cmd(x6200_filter_cw, val);
-        break;
-    case x6200_mode_am:
-    case x6200_mode_sam:
-        x6200_control_cmd(x6200_rxfilter, val);
-        x6200_control_cmd(x6200_filter_am, val);
-        break;
-    case x6200_mode_nfm:
-        x6200_control_cmd(x6200_rxfilter, val);
-        x6200_control_cmd(x6200_filter_nfm, val);
-        break;
-    case x6200_mode_wfm:
-        x6200_control_cmd(x6200_rxfilter, val);
-        x6200_control_cmd(x6200_filter_wfm, val);
-        break;
-
-    default:
-        break;
-    }
-}
-
 void x6200_control_rx_filter_set(int16_t low, int16_t high)
 {
     x6200_rxfilter_t val = { .v = { .high = high, .low = low } };
-    set_rx_filters(val.i);
+    x6200_control_cmd(x6200_rxfilter, val.i);
 }
 
 void x6200_control_rx_filter_set_low(int16_t low)
 {
     x6200_rxfilter_t val = { .i = x6200_control_get(x6200_rxfilter) };
     val.v.low = low;
-    set_rx_filters(val.i);
+    x6200_control_cmd(x6200_rxfilter, val.i);
 }
 
 void x6200_control_rx_filter_set_high(int16_t high)
 {
     x6200_rxfilter_t val = { .i = x6200_control_get(x6200_rxfilter) };
     val.v.high = high;
-    set_rx_filters(val.i);
+    x6200_control_cmd(x6200_rxfilter, val.i);
 }
 
 /* Operation */
@@ -808,6 +766,18 @@ bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap)
                                         tap == X6200_DEMOD_TAP_AUDIO ? 1u : 0u);
 }
 
+/* User units to the protocol's 0.1 steps, clamped to [0, max]. The ordered
+ * float compare rejects NaN/infinity before the cast. */
+static uint8_t ext_tenths_from_float(float value, uint8_t max)
+{
+    if (!(value > 0.0f))
+        return 0;
+    if (value >= (float)max / 10.0f)
+        return max;
+
+    return (uint8_t)(value * 10.0f + 0.5f);
+}
+
 bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high)
 {
     x6200_tx_filter_t val = {.v = {.f_high = high, .f_low = low}};
@@ -815,30 +785,65 @@ bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high)
     return x6200_control_ext_write_word(X6200_EXT_CMD_SET_TX_FILTER, val.i);
 }
 
+bool x6200_control_ext_set_tx_filter_low(int16_t low)
+{
+    x6200_tx_filter_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_TX_FILTER)};
+    val.v.f_low = low;
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_TX_FILTER, val.i);
+}
+
+bool x6200_control_ext_set_tx_filter_high(int16_t high)
+{
+    x6200_tx_filter_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_TX_FILTER)};
+    val.v.f_high = high;
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_TX_FILTER, val.i);
+}
+
 bool x6200_control_ext_set_cessb(bool on, float level_db)
 {
-    int32_t tenths = (int32_t)(level_db * 10.0f + 0.5f);
+    x6200_cessb_t val = {
+        .v = {.on = on, .level = ext_tenths_from_float(level_db, X6200_CESSB_LEVEL_MAX_TENTHS)}};
 
-    if (tenths < 0)
-        tenths = 0;
-    else if (tenths > (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS)
-        tenths = (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS;
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CESSB, val.i);
+}
 
-    x6200_cessb_t val = {.v = {.on = on, .level = (uint8_t)tenths}};
+bool x6200_control_ext_set_cessb_enable(bool on)
+{
+    x6200_cessb_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_CESSB)};
+    val.v.on = on;
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CESSB, val.i);
+}
+
+bool x6200_control_ext_set_cessb_level(float level_db)
+{
+    x6200_cessb_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_CESSB)};
+    val.v.level = ext_tenths_from_float(level_db, X6200_CESSB_LEVEL_MAX_TENTHS);
 
     return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CESSB, val.i);
 }
 
 bool x6200_control_ext_set_cw_peak(bool on, float q)
 {
-    int32_t tenths = (int32_t)(q * 10.0f + 0.5f);
+    x6200_cw_peak_t val = {.v = {.on = on, .q = ext_tenths_from_float(q, UINT8_MAX)}};
 
-    if (tenths < 0)
-        tenths = 0;
-    else if (tenths > 0xFF)
-        tenths = 0xFF;
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
+}
 
-    x6200_cw_peak_t val = {.v = {.on = on, .q = (uint8_t)tenths}};
+bool x6200_control_ext_set_cw_peak_enable(bool on)
+{
+    x6200_cw_peak_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_CW_PEAK)};
+    val.v.on = on;
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
+}
+
+bool x6200_control_ext_set_cw_peak_q(float q)
+{
+    x6200_cw_peak_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_CW_PEAK)};
+    val.v.q = ext_tenths_from_float(q, UINT8_MAX);
 
     return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
 }
