@@ -9,8 +9,6 @@
 
 #include "aether_radio/x6200_control/low/control.h"
 
-#include "aether_radio/x6200_control/low/flow.h"
-
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -374,8 +372,6 @@ void x6200_control_idle()
     }
 }
 
-/* Extended I2C page: the extended audio stream capabilities and commands. */
-
 static bool write_reg_block(uint16_t reg, const void *data, uint16_t len)
 {
     uint8_t buf[2 + X6200_EXT_MAGIC_LEN];
@@ -390,135 +386,25 @@ static bool write_reg_block(uint16_t reg, const void *data, uint16_t len)
     return send_regs(buf, (size_t)len + 2);
 }
 
-static bool ext_open_page(void)
+bool x6200_control_ext_read_layout(x6200_ext_caps_t *caps)
 {
-    return write_reg_block(X6200_EXT_MAGIC_ADDR, X6200_EXT_MAGIC, X6200_EXT_MAGIC_LEN);
-}
-
-static bool ext_write_word(uint16_t reg, uint32_t value)
-{
-    return write_reg_block(reg, &value, sizeof(value));
-}
-
-bool x6200_control_ext_discover(x6200_ext_caps_t *caps)
-{
-    if (caps == NULL)
-        return false;
-
     uint32_t raw[3];
 
-    if (!get_regs(X6200_EXT_LAYOUT_ADDR, raw, sizeof(raw))) {
-        printf("error getting X6200_EXT_LAYOUT_ADDR\n");
+    if (caps == NULL)
         return false;
-    }
+    if (!get_regs(X6200_EXT_LAYOUT_ADDR, raw, sizeof(raw)))
+        return false;
 
     caps->layout_version = raw[0];
     caps->audio_sample_rate = raw[1];
     caps->audio_frame_samples = raw[2];
-
-    printf("layout_version: %u, audio_sample_rate: %u, audio_frame_samples: %u\n",
-           caps->layout_version, caps->audio_sample_rate, caps->audio_frame_samples);
-
-    if (caps->layout_version != X6200_EXT_LAYOUT_VERSION)
-        return false;
-    if (caps->audio_sample_rate == 0 || caps->audio_frame_samples == 0)
-        return false;
-
     return true;
 }
 
-bool x6200_control_ext_set_routes(uint32_t routes)
+bool x6200_control_ext_write_word(uint16_t reg, uint32_t value)
 {
-    if (routes == X6200_EXT_WORD_NOT_SENT)
+    if (!write_reg_block(X6200_EXT_MAGIC_ADDR, X6200_EXT_MAGIC, X6200_EXT_MAGIC_LEN))
         return false;
 
-    if (!ext_open_page())
-        return false;
-    if (!ext_write_word(X6200_EXT_CMD_SET_AUDIO, routes))
-        return false;
-
-    x6200_flow_set_routes(routes);
-
-    return true;
-}
-
-bool x6200_control_ext_set_telemetry_profile(uint32_t profile)
-{
-    if (profile == X6200_EXT_WORD_NOT_SENT)
-        return false;
-    if (!x6200_flow_is_ext())
-        return false;
-
-    if (!ext_open_page())
-        return false;
-
-    return ext_write_word(X6200_EXT_CMD_SET_TELEMETRY, (profile & 0xFFu) == 1u ? 1u : 0u);
-}
-
-bool x6200_control_ext_enable(const x6200_ext_caps_t *caps, uint32_t routes)
-{
-    if (caps == NULL)
-        return false;
-
-    if (!ext_open_page())
-        return false;
-    if (!ext_write_word(X6200_EXT_CMD_SET_STREAM, 1))
-        return false;
-
-    if (!x6200_flow_enter_ext(caps, routes))
-        return false;
-
-    return x6200_control_ext_set_routes(routes);
-}
-
-bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high)
-{
-    x6200_tx_filter_t val = {.v = {.f_high = high, .f_low = low}};
-
-    if (!ext_open_page())
-        return false;
-
-    return ext_write_word(X6200_EXT_CMD_SET_TX_FILTER, val.i);
-}
-
-bool x6200_control_ext_set_cessb(bool on, float level_db)
-{
-    int32_t tenths = (int32_t)(level_db * 10.0f + 0.5f);
-
-    if (tenths < 0)
-        tenths = 0;
-    else if (tenths > (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS)
-        tenths = (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS;
-
-    x6200_cessb_t val = {.v = {.on = on, .level = (uint8_t)tenths}};
-
-    if (!ext_open_page())
-        return false;
-
-    return ext_write_word(X6200_EXT_CMD_SET_CESSB, val.i);
-}
-
-bool x6200_control_ext_set_cw_peak(bool on, float q)
-{
-    int32_t tenths = (int32_t)(q * 10.0f + 0.5f);
-
-    if (tenths < 0)
-        tenths = 0;
-    else if (tenths > 0xFF)
-        tenths = 0xFF;
-
-    x6200_cw_peak_t val = {.v = {.on = on, .q = (uint8_t)tenths}};
-
-    if (!ext_open_page())
-        return false;
-
-    return ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
-}
-
-bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap)
-{
-    if (!ext_open_page())
-        return false;
-
-    return ext_write_word(X6200_EXT_CMD_SET_DEMOD_TAP, tap == X6200_DEMOD_TAP_AUDIO ? 1u : 0u);
+    return write_reg_block(reg, &value, (uint16_t)sizeof(value));
 }

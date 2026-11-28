@@ -766,3 +766,79 @@ void x6200_control_rit_set(int16_t val) {
 void x6200_control_xit_set(int16_t val) {
     x6200_control_cmd(x6200_xit, val);
 }
+
+bool x6200_control_ext_probe(x6200_ext_caps_t *caps)
+{
+    return x6200_control_ext_read_layout(caps) && x6200_ext_caps_valid(caps);
+}
+
+bool x6200_control_ext_enter(const x6200_ext_caps_t *caps)
+{
+    if (!x6200_ext_caps_valid(caps))
+        return false;
+    if (!x6200_control_ext_write_word(X6200_EXT_CMD_SET_STREAM, 1))
+        return false;
+
+    return x6200_flow_enter_ext(caps, 0);
+}
+
+bool x6200_control_ext_set_routes(uint32_t routes)
+{
+    if (routes == X6200_EXT_WORD_NOT_SENT)
+        return false;
+    if (!x6200_control_ext_write_word(X6200_EXT_CMD_SET_AUDIO, routes))
+        return false;
+
+    x6200_flow_set_routes(routes);
+    return true;
+}
+
+bool x6200_control_ext_set_telemetry_profile(uint32_t profile)
+{
+    if (profile == X6200_EXT_WORD_NOT_SENT || !x6200_flow_is_ext())
+        return false;
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_TELEMETRY,
+                                        (profile & 0xFFu) == 1u ? 1u : 0u);
+}
+
+bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap)
+{
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_DEMOD_TAP,
+                                        tap == X6200_DEMOD_TAP_AUDIO ? 1u : 0u);
+}
+
+bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high)
+{
+    x6200_tx_filter_t val = {.v = {.f_high = high, .f_low = low}};
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_TX_FILTER, val.i);
+}
+
+bool x6200_control_ext_set_cessb(bool on, float level_db)
+{
+    int32_t tenths = (int32_t)(level_db * 10.0f + 0.5f);
+
+    if (tenths < 0)
+        tenths = 0;
+    else if (tenths > (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS)
+        tenths = (int32_t)X6200_CESSB_LEVEL_MAX_TENTHS;
+
+    x6200_cessb_t val = {.v = {.on = on, .level = (uint8_t)tenths}};
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CESSB, val.i);
+}
+
+bool x6200_control_ext_set_cw_peak(bool on, float q)
+{
+    int32_t tenths = (int32_t)(q * 10.0f + 0.5f);
+
+    if (tenths < 0)
+        tenths = 0;
+    else if (tenths > 0xFF)
+        tenths = 0xFF;
+
+    x6200_cw_peak_t val = {.v = {.on = on, .q = (uint8_t)tenths}};
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
+}

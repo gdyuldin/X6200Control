@@ -10,6 +10,8 @@
 
 #include "aether_radio/x6200_control/api.h"
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -65,6 +67,7 @@
  * packet and a future larger one, as well as multi-kilobyte audio frames.
  */
 #define X6200_EXT_MAX_PAYLOAD  4096u
+#define X6200_EXT_MAX_FRAME_SAMPLES ((X6200_EXT_MAX_PAYLOAD - 2u) / 2u)
 #define X6200_EXT_MAX_ENCODED(n) ((n) + ((n) / 254u) + 1u)
 #define X6200_TELEM_CHUNK_HEADER  4u
 
@@ -74,6 +77,13 @@ typedef struct
     uint32_t audio_sample_rate;
     uint32_t audio_frame_samples;
 } x6200_ext_caps_t;
+
+static inline bool x6200_ext_caps_valid(const x6200_ext_caps_t *caps)
+{
+    return caps != NULL && caps->layout_version == X6200_EXT_LAYOUT_VERSION &&
+           caps->audio_sample_rate != 0 && caps->audio_frame_samples != 0 &&
+           caps->audio_frame_samples <= X6200_EXT_MAX_FRAME_SAMPLES;
+}
 
 typedef enum
 {

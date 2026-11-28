@@ -42,7 +42,7 @@
 
 #define STREAM_BUF_SIZE (X6200_EXT_MAX_ENCODED(X6200_EXT_MAX_PAYLOAD) + TELEM_MAX_PACKET)
 
-#define AUDIO_MAX_FRAME_SAMPLES ((X6200_EXT_MAX_PAYLOAD - 2u) / 2u)
+#define AUDIO_MAX_FRAME_SAMPLES X6200_EXT_MAX_FRAME_SAMPLES
 
 /* PCM queue for the library-owned transmit thread. Bounded to keep latency
  * low; an overflowing queue drops its oldest frame. */
@@ -1389,9 +1389,7 @@ uint32_t x6200_flow_frame_samples(void)
 
 bool x6200_flow_enter_ext(const x6200_ext_caps_t *caps, uint32_t routes)
 {
-    if (caps == NULL || buf == NULL || frame_buf == NULL)
-        return false;
-    if (caps->audio_frame_samples == 0 || caps->audio_frame_samples > AUDIO_MAX_FRAME_SAMPLES)
+    if (!x6200_ext_caps_valid(caps) || buf == NULL || frame_buf == NULL)
         return false;
 
     pthread_mutex_lock(&config_lock);

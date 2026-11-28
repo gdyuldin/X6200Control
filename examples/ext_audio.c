@@ -176,7 +176,7 @@ int main(int argc, char **argv)
     }
 
     x6200_ext_caps_t caps;
-    if (!x6200_control_ext_discover(&caps)) {
+    if (!x6200_control_ext_probe(&caps)) {
         printf("Extended stream not supported, staying on the default stream\n");
         return 0;
     }
@@ -199,8 +199,13 @@ int main(int argc, char **argv)
 
     x6200_flow_set_audio_callback(on_audio, NULL);
 
-    if (!x6200_control_ext_enable(&caps, X6200_ROUTE_DEMOD)) {
-        printf("Failed to enable the extended stream\n");
+    if (!x6200_control_ext_enter(&caps)) {
+        printf("Failed to enter the extended stream\n");
+        wav_finalize();
+        return 1;
+    }
+    if (!x6200_control_ext_set_routes(X6200_ROUTE_DEMOD)) {
+        printf("Failed to set the DEMOD route\n");
         wav_finalize();
         return 1;
     }

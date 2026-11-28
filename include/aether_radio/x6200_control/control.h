@@ -49,12 +49,6 @@ AETHER_X6200CTRL_API void x6200_control_rx_filter_set(int16_t low, int16_t high)
 AETHER_X6200CTRL_API void x6200_control_rx_filter_set_low(int16_t low);
 AETHER_X6200CTRL_API void x6200_control_rx_filter_set_high(int16_t high);
 
-// AETHER_X6200CTRL_API void x6200_control_ssb_filter_set_set(uint16_t low, uint16_t high);
-// AETHER_X6200CTRL_API void x6200_control_cw_filter_set_set(uint16_t bw);
-// AETHER_X6200CTRL_API void x6200_control_am_filter_set_set(uint16_t bw);
-// AETHER_X6200CTRL_API void x6200_control_nfm_filter_set_set(uint16_t bw);
-// AETHER_X6200CTRL_API void x6200_control_wfm_filter_set_set(uint16_t bw);
-
 /* Operation */
 
 AETHER_X6200CTRL_API void x6200_control_ptt_set(bool on);           /* Toggle PTT signal */
@@ -154,6 +148,20 @@ AETHER_X6200CTRL_API void x6200_control_mic_eq_p2_set(int8_t level);
 AETHER_X6200CTRL_API void x6200_control_mic_eq_p3_set(int8_t level);
 AETHER_X6200CTRL_API void x6200_control_mic_eq_p4_set(int8_t level);
 AETHER_X6200CTRL_API void x6200_control_mic_eq_p5_set(int8_t level);
+
+/* Extended audio stream; entering is one-way per boot. */
+
+AETHER_X6200CTRL_API bool x6200_control_ext_probe(x6200_ext_caps_t *caps);
+AETHER_X6200CTRL_API bool x6200_control_ext_enter(const x6200_ext_caps_t *caps);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_routes(uint32_t routes);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_telemetry_profile(uint32_t profile);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap);
+
+/* Extended firmware controls */
+
+AETHER_X6200CTRL_API bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cessb(bool on, float level_db);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak(bool on, float q);
 
 /* Firmware (base/MCU) upgrade over the UART. */
 
