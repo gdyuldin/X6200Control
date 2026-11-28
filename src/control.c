@@ -364,10 +364,6 @@ void x6200_control_fft_zoom_cw_set(uint8_t zoom) {
     x6200_control_cmd(x6200_monilevel_fftdec_fftzoomcw, val.i);
 }
 
-// void x6200_control_rx_filter_set(bool on) {
-//     x6200_control_cmd(x6200_rxfilter, on);
-// }
-
 
 /* Keyer settings */
 

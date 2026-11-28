@@ -149,6 +149,11 @@ static x6200_audio_route_t tx_active_route = 0;
 
 static int16_t silence_frame[AUDIO_MAX_FRAME_SAMPLES];
 
+/* Scratch space for the single audio writer thread, kept out of the per-frame
+ * stack frame (see transmit_audio). */
+static uint8_t tx_frame[X6200_EXT_MAX_PAYLOAD];
+static uint8_t tx_encoded[X6200_EXT_MAX_ENCODED(X6200_EXT_MAX_PAYLOAD)];
+
 /* Double-buffered RX audio delivery. The reader (producer) appends whole
  * frames to rx_buf[rx_wr]; the dispatcher (consumer) takes that buffer as soon
  * as it has data, clears the other one and drains it while the reader fills
@@ -157,8 +162,8 @@ static int16_t silence_frame[AUDIO_MAX_FRAME_SAMPLES];
 typedef struct
 {
     int16_t *samples; /* AUDIO_RX_BLOCK_FRAMES * rx_frame_samples */
-    uint8_t *seq;     /* AUDIO_RX_BLOCK_FRAMES */
-    size_t len;       /* valid frames */
+    uint8_t *seq; /* AUDIO_RX_BLOCK_FRAMES */
+    size_t len; /* valid frames */
     x6200_audio_route_t route;
 } audio_rx_buf_t;
 
@@ -703,8 +708,7 @@ static void audio_rx_feed(x6200_audio_route_t route, uint8_t seq, const int16_t 
             b->route = route;
 
         for (uint32_t i = 0; i < fill; i++) {
-            memset(b->samples + b->len * rx_frame_samples, 0,
-                   rx_frame_samples * sizeof(int16_t));
+            memset(b->samples + b->len * rx_frame_samples, 0, rx_frame_samples * sizeof(int16_t));
             b->seq[b->len] = (uint8_t)(seq - fill + i);
             b->len++;
         }
@@ -749,7 +753,7 @@ static void audio_deliver_inline(x6200_audio_route_t route, uint8_t seq, const i
 }
 
 static bool ext_dispatch(const uint8_t *payload, size_t len, const parse_view_t *view,
-                            x6200_telemetry_t *pack)
+                         x6200_telemetry_t *pack)
 {
     switch (payload[0]) {
     case X6200_FRAME_DEMOD:
@@ -762,8 +766,7 @@ static bool ext_dispatch(const uint8_t *payload, size_t len, const parse_view_t 
             payload[0] == X6200_FRAME_DEMOD ? X6200_ROUTE_DEMOD : X6200_ROUTE_MIC;
 
         if (view->running)
-            audio_rx_feed(route, payload[1], (const int16_t *)(payload + 2),
-                          (size_t)view->samples);
+            audio_rx_feed(route, payload[1], (const int16_t *)(payload + 2), (size_t)view->samples);
         else
             audio_deliver_inline(route, payload[1], (const int16_t *)(payload + 2),
                                  (size_t)view->samples, view->audio_cb, view->audio_user);
@@ -933,19 +936,16 @@ static bool transmit_audio(x6200_audio_route_t route, const int16_t *samples, si
     if (x6200_uart_is_suspended())
         return false;
 
-    uint8_t frame[X6200_EXT_MAX_PAYLOAD];
-    uint8_t encoded[X6200_EXT_MAX_ENCODED(X6200_EXT_MAX_PAYLOAD)];
-
     pthread_mutex_lock(&tx_send_lock);
     pthread_mutex_lock(&tx_lock);
 
     if (route == X6200_ROUTE_PLAY) {
-        frame[0] = X6200_FRAME_PLAY;
-        frame[1] = tx_seq_play;
+        tx_frame[0] = X6200_FRAME_PLAY;
+        tx_frame[1] = tx_seq_play;
         tx_seq_play = (uint8_t)(tx_seq_play + 1u);
     } else if (route == X6200_ROUTE_TXIN) {
-        frame[0] = X6200_FRAME_TXIN;
-        frame[1] = tx_seq_txin;
+        tx_frame[0] = X6200_FRAME_TXIN;
+        tx_frame[1] = tx_seq_txin;
         tx_seq_txin = (uint8_t)(tx_seq_txin + 1u);
     } else {
         pthread_mutex_unlock(&tx_lock);
@@ -953,14 +953,19 @@ static bool transmit_audio(x6200_audio_route_t route, const int16_t *samples, si
         return false;
     }
 
-    memcpy(frame + 2, samples, 2u * count);
+    memcpy(tx_frame + 2, samples, 2u * count);
 
-    size_t enc_len = x6200_cobs_encode(frame, payload_len, encoded);
-    encoded[enc_len++] = 0x00;
+    ssize_t enc_len = x6200_cobs_encode(tx_frame, payload_len, tx_encoded, sizeof(tx_encoded));
+    if (enc_len < 0) {
+        pthread_mutex_unlock(&tx_lock);
+        pthread_mutex_unlock(&tx_send_lock);
+        return false;
+    }
+    tx_encoded[enc_len++] = 0x00;
 
     pthread_mutex_unlock(&tx_lock);
 
-    bool ok = x6200_uart_write_all(encoded, enc_len);
+    bool ok = x6200_uart_write_all(tx_encoded, (size_t)enc_len);
 
     pthread_mutex_unlock(&tx_send_lock);
 
@@ -1149,22 +1154,13 @@ static void *audio_main(void *arg)
                 ecb(route, X6200_AUDIO_EVENT_STREAM_START, euser);
         }
 
-        for (size_t i = 0; i < len; i++) {
-            pthread_mutex_lock(&config_lock);
-            x6200_audio_callback_t cb = audio_cb;
-            void *user = audio_user;
-            pthread_mutex_unlock(&config_lock);
+        pthread_mutex_lock(&config_lock);
+        x6200_audio_callback_t cb = audio_cb;
+        void *user = audio_user;
+        pthread_mutex_unlock(&config_lock);
 
-            if (cb != NULL)
-                cb(route, rx_buf[rx_rd].seq[i], rx_buf[rx_rd].samples + i * frame, frame, user);
-
-            pthread_mutex_lock(&audio_lock);
-            bool stop = !audio_running;
-            pthread_mutex_unlock(&audio_lock);
-
-            if (stop)
-                break;
-        }
+        for (size_t i = 0; i < len && cb != NULL; i++)
+            cb(route, rx_buf[rx_rd].seq[i], rx_buf[rx_rd].samples + i * frame, frame, user);
     }
 
     return NULL;

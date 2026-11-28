@@ -8,23 +8,34 @@
 
 #include "aether_radio/x6200_control/low/cobs.h"
 
-size_t x6200_cobs_encode(const uint8_t *src, size_t len, uint8_t *dst)
+#include <string.h>
+
+ssize_t x6200_cobs_encode(const uint8_t *src, size_t len, uint8_t *dst, size_t dst_size)
 {
     size_t out = 0;
     size_t code_idx = 0;
     uint8_t code = 1;
+
+    if (dst_size == 0)
+        return -1;
 
     dst[out++] = 0;
 
     for (size_t i = 0; i < len; i++) {
         if (src[i] == 0) {
             dst[code_idx] = code;
+            if (out >= dst_size)
+                return -1;
             code_idx = out++;
             code = 1;
         } else {
+            if (out >= dst_size)
+                return -1;
             dst[out++] = src[i];
             if (++code == 0xFF) {
                 dst[code_idx] = code;
+                if (out >= dst_size)
+                    return -1;
                 code_idx = out++;
                 code = 1;
             }
@@ -33,7 +44,7 @@ size_t x6200_cobs_encode(const uint8_t *src, size_t len, uint8_t *dst)
 
     dst[code_idx] = code;
 
-    return out;
+    return (ssize_t)out;
 }
 
 ssize_t x6200_cobs_decode(const uint8_t *src, size_t len, uint8_t *dst, size_t dst_size)
@@ -55,8 +66,9 @@ ssize_t x6200_cobs_decode(const uint8_t *src, size_t len, uint8_t *dst, size_t d
         if (out + run > dst_size)
             return -1;
 
-        for (size_t i = 0; i < run; i++)
-            dst[out++] = src[in++];
+        memcpy(dst + out, src + in, run);
+        out += run;
+        in += run;
 
         if (code < 0xFF && in < len) {
             if (out >= dst_size)

@@ -167,16 +167,17 @@ ssize_t x6200_uart_read_some(void *buf, size_t nbytes, int timeout_ms)
     uint8_t *out = buf;
     size_t total = 0;
 
+    x6200_uart_lock();
+
     /* Drain everything already queued so the RX buffer does not fill between
      * wakeups; the port is O_NONBLOCK, so the loop ends on EAGAIN. */
     while (total < nbytes) {
-        x6200_uart_lock();
         ssize_t res = read(uart_fd, out + total, nbytes - total);
-        x6200_uart_unlock();
 
         if (res < 0) {
             if (errno == EAGAIN || errno == EINTR)
                 break;
+            x6200_uart_unlock();
             return total > 0 ? (ssize_t)total : -1;
         }
         if (res == 0)
@@ -184,6 +185,8 @@ ssize_t x6200_uart_read_some(void *buf, size_t nbytes, int timeout_ms)
 
         total += (size_t)res;
     }
+
+    x6200_uart_unlock();
 
     return (ssize_t)total;
 }
