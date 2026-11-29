@@ -170,6 +170,7 @@ AETHER_X6200CTRL_API bool x6200_control_ext_set_cessb_level(float level_db);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak(bool on, float q);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak_enable(bool on);
 AETHER_X6200CTRL_API bool x6200_control_ext_set_cw_peak_q(float q);
+AETHER_X6200CTRL_API bool x6200_control_ext_set_agc_threshold(uint8_t db);
 
 /* Firmware (base/MCU) upgrade over the UART. */
 

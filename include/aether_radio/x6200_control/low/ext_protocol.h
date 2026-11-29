@@ -55,13 +55,17 @@
 #define X6200_EXT_CMD_SET_AUDIO     0x4110 /* cmd 4: host-audio route mask */
 #define X6200_EXT_CMD_SET_DEMOD_TAP 0x4114 /* cmd 5: demod tap source */
 #define X6200_EXT_CMD_SET_TELEMETRY 0x4118 /* cmd 6: telemetry profile */
+#define X6200_EXT_CMD_SET_AGC       0x411C /* cmd 7: AGC noise threshold delta */
 
-#define X6200_EXT_CMD_COUNT 7u
+#define X6200_EXT_CMD_COUNT 8u
 
 #define X6200_EXT_LAYOUT_VERSION 1u
 
 /* cmd 1: the CESSB level field is a 0.1 dB value clamped to 60 (6.0 dB). */
 #define X6200_CESSB_LEVEL_MAX_TENTHS 60u
+
+/* cmd 7: noise threshold delta in dB, clamped to 50. */
+#define X6200_AGC_THRESHOLD_MAX 50u
 
 /*
  * COBS adds at most one byte per 254 and the frame is terminated by 0x00.

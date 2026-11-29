@@ -208,6 +208,7 @@ writes are ignored.
 | 4 | host-audio routes | `0x4110` | bits0..3 = mask: DEMOD, PLAY, MIC, TXIN |
 | 5 | demod tap | `0x4114` | bits0..7: `1` = processed audio, otherwise raw demodulator output |
 | 6 | telemetry profile | `0x4118` | bits0..7: `1` = v1 packet, otherwise OEM (see below) |
+| 7 | AGC threshold | `0x411C` | bits0..7 = noise threshold delta in dB (0..50, clamped); other bits reserved |
 
 ### Telemetry profile (extended command 6)
 

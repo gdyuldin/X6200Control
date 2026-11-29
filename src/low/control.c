@@ -414,7 +414,7 @@ bool x6200_control_ext_read_layout(x6200_ext_caps_t *caps)
 
 static uint32_t *ext_cmd_shadow_slot(uint16_t reg)
 {
-    if (reg < X6200_EXT_CMD_BLOCK_ADDR || reg > X6200_EXT_CMD_SET_TELEMETRY)
+    if (reg < X6200_EXT_CMD_BLOCK_ADDR || reg > X6200_EXT_CMD_SET_AGC)
         return NULL;
     if ((reg - X6200_EXT_CMD_BLOCK_ADDR) % 4u != 0u)
         return NULL;

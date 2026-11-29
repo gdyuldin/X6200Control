@@ -847,3 +847,11 @@ bool x6200_control_ext_set_cw_peak_q(float q)
 
     return x6200_control_ext_write_word(X6200_EXT_CMD_SET_CW_PEAK, val.i);
 }
+
+bool x6200_control_ext_set_agc_threshold(uint8_t db)
+{
+    x6200_agc_threshold_t val = {.i = x6200_control_ext_get_word(X6200_EXT_CMD_SET_AGC)};
+    val.v.delta = db > X6200_AGC_THRESHOLD_MAX ? X6200_AGC_THRESHOLD_MAX : db;
+
+    return x6200_control_ext_write_word(X6200_EXT_CMD_SET_AGC, val.i);
+}

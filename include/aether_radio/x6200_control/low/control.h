@@ -311,6 +311,11 @@ I2C_REG_T({
     uint32_t _rsvd_16: 16;  // bits 16..31
 }) x6200_cw_peak_t;
 
+I2C_REG_T({
+    uint32_t delta: 8;      // bits 0..7, noise threshold delta, dB
+    uint32_t _rsvd_8: 24;   // bits 8..31
+}) x6200_agc_threshold_t;
+
 /*
  * Host<->MCU register map (I2C slave 0x72).
  *
