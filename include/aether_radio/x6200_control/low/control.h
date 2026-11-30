@@ -138,7 +138,6 @@ enum
     x6200_calibration = 0x08000,      // calibration mode
     x6200_power_off = 0x10000,        // power off request
     x6200_iptt = 0x40000,             // "internal PTT"; meaning not fully confirmed
-    x6200_calibration_trx = 0x100000, // calibration-transmit enable
     x6200_bias_drive_off = 0x200000,  // disable PA driver bias
     x6200_bias_final_off = 0x400000,  // disable PA final bias
 };
@@ -153,7 +152,8 @@ typedef enum
 typedef enum
 {
     x6200_iambic_a = 0,
-    x6200_iambic_b = 1
+    x6200_iambic_b = 1,
+    x6200_ultimatic = 2
 } x6200_iambic_mode_t;
 
 typedef enum {

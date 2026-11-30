@@ -213,9 +213,9 @@ void x6200_control_calibration_set(bool on)
     uint32_t next;
 
     if (on) {
-        next = prev | x6200_calibration_trx;
+        next = prev | x6200_calibration;
     } else {
-        next = prev & (~x6200_calibration_trx);
+        next = prev & (~x6200_calibration);
     }
 
     x6200_control_cmd(x6200_sple_atue_trx, next);
