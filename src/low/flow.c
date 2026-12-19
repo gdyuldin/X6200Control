@@ -12,20 +12,43 @@
 
 #include <fcntl.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <stddef.h>
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
 
-#define BUF_SIZE (sizeof(x6200_flow_t) * 3)
+enum {
+    SLIP_END = 0xc0,
+    SLIP_ESC = 0xdb,
+    SLIP_ESC_END = 0xdc,
+    SLIP_ESC_ESC = 0xdd,
+    HKEY_WORD = offsetof(x6200_flow_t, hkey) / sizeof(uint32_t),
+    CRC_WORD = offsetof(x6200_flow_t, crc) / sizeof(uint32_t)
+};
 
-static int flow_fd;
+_Static_assert(offsetof(x6200_flow_t, hkey) % sizeof(uint32_t) == 0, "unaligned key");
+_Static_assert((CRC_WORD + 1) * sizeof(uint32_t) == sizeof(x6200_flow_t), "CRC must be the last word");
 
-static uint8_t *buf = NULL;
-static uint8_t *buf_write = NULL;
+static int flow_fd = -1;
 
-static uint32_t prev_hkey = 0;
+/* One nonblocking serial stream. A read may end anywhere in a SLIP frame,
+ * including between ESC and its second byte, or contain several frames. */
+static struct {
+    uint8_t input[2 * (sizeof(x6200_flow_t) + 1)];
+    size_t pos, len;
+
+    uint32_t words[CRC_WORD + 1];
+    size_t decoded;
+    bool escaped, discard;
+
+    uint32_t prev_hkey;
+    bool have_hkey;
+} rx;
+
+static void flow_reset(void)
+{
+    memset(&rx, 0, sizeof(rx));
+}
 
 static const uint32_t magic = 0xAA5555AA;
 
@@ -109,6 +132,7 @@ uint32_t calc_crc32(const uint32_t *data, uint16_t len)
 
     return crc;
 }
+
 static bool open_flow_fd() {
     flow_fd = open("/dev/ttyS1", O_RDWR | O_NONBLOCK| O_NOCTTY);
 
@@ -141,104 +165,100 @@ static bool open_flow_fd() {
 
 bool x6200_flow_init()
 {
-    if (!open_flow_fd()) {
-        return false;
-    }
-    buf = malloc(BUF_SIZE);
-    buf_write = buf;
-
-    return true;
+    flow_reset();
+    return open_flow_fd();
 }
 
 AETHER_X6200CTRL_API bool x6200_flow_restart() {
     close(flow_fd);
-    buf_write = buf;
+    flow_reset();
 
     usleep(10000);
 
     return open_flow_fd();
 }
 
+/* Validate the decoded, word-aligned data before touching the caller's packet. */
 static bool flow_check(x6200_flow_t *pack)
 {
-    uint32_t crc;
-    uint32_t hkey;
-    uint32_t pack_crc;
-    uint8_t *begin;
+    if (rx.words[0] != magic)
+        return false;
 
-    size_t hkey_offset = offsetof(x6200_flow_t, hkey);
-    size_t crc_offset = offsetof(x6200_flow_t, crc);
+    if (calc_crc32(rx.words, CRC_WORD) != rx.words[CRC_WORD]) {
+        /* Some bases send a new microphone key with the previous key's CRC.
+         * Only retry with a key from an accepted packet on this stream. */
+        uint32_t key = rx.words[HKEY_WORD];
+        if (!rx.have_hkey || key == rx.prev_hkey)
+            return false;
 
-    uint8_t* read_ptr = buf;
+        rx.words[HKEY_WORD] = rx.prev_hkey;
+        uint32_t crc = calc_crc32(rx.words, CRC_WORD);
+        rx.words[HKEY_WORD] = key;
+        if (crc != rx.words[CRC_WORD])
+            return false;
+    }
 
-    bool result = false;
-    while ((buf_write - read_ptr) >= sizeof(x6200_flow_t)) {
-        begin = memmem(read_ptr, buf_write - read_ptr, &magic, sizeof(magic));
+    rx.prev_hkey = rx.words[HKEY_WORD];
+    rx.have_hkey = true;
+    memcpy(pack, rx.words, sizeof(*pack));
+    return true;
+}
 
-        if (begin == NULL) {
-            read_ptr = buf_write - sizeof(magic);
-            break;
+static bool flow_next(x6200_flow_t *pack)
+{
+    while (rx.pos < rx.len) {
+        uint8_t byte = rx.input[rx.pos++];
+
+        if (byte == SLIP_END) {
+            bool complete = !rx.discard && !rx.escaped && rx.decoded == sizeof(*pack);
+            rx.decoded = 0;
+            rx.escaped = false;
+            rx.discard = false;
+            if (complete && flow_check(pack))
+                return true;
+            continue;
         }
-        if ((buf_write - begin) < sizeof(x6200_flow_t)) {
-            read_ptr = begin;
-            break;
+
+        /* After a malformed escape or overflow, only END restores framing. */
+        if (rx.discard)
+            continue;
+        if (rx.decoded == sizeof(*pack)) {
+            rx.discard = true;
+            continue;
         }
 
-        hkey = *(uint32_t*)(begin + hkey_offset);
-        pack_crc = *(uint32_t*)(begin + crc_offset);
-
-        crc = calc_crc32((const uint32_t*)begin, sizeof(x6200_flow_t) / 4 - 1);
-
-        if (pack_crc == crc) {
-            result = true;
-        } else {
-            // Try use previous hkey
-            *(uint32_t*)(begin + hkey_offset) = prev_hkey;
-            crc = calc_crc32((const uint32_t*)begin, sizeof(x6200_flow_t) / 4 - 1);
-            if (pack_crc == crc) {
-                result = true;
+        if (rx.escaped) {
+            rx.escaped = false;
+            if (byte == SLIP_ESC_END)
+                byte = SLIP_END;
+            else if (byte == SLIP_ESC_ESC)
+                byte = SLIP_ESC;
+            else {
+                rx.discard = true;
+                continue;
             }
+        } else if (byte == SLIP_ESC) {
+            rx.escaped = true;
+            continue;
         }
 
-        if (!result) {
-            read_ptr = begin + 3;
-
-        } else {
-            memcpy((void *) pack, (void *) begin, sizeof(x6200_flow_t));
-            pack->hkey = hkey;
-            read_ptr = begin + sizeof(x6200_flow_t);
-            prev_hkey = hkey;
-            break;
-        }
+        ((uint8_t *)rx.words)[rx.decoded++] = byte;
     }
 
-    if (read_ptr < buf_write) {
-        uint16_t tail_len = buf_write - read_ptr;
-        memmove(buf, read_ptr, tail_len);
-        buf_write = buf + tail_len;
-    }
-    return result;
+    return false;
 }
 
 bool x6200_flow_read(x6200_flow_t *pack)
 {
-    size_t buf_space = buf + BUF_SIZE - buf_write;
-    size_t buf_used = buf_write - buf;
-    if (buf_space < sizeof(x6200_flow_t)) {
-        size_t shift = sizeof(x6200_flow_t) - buf_space;
-        memmove(buf, buf + shift, buf_used - shift);
-        buf_write -= shift;
-    }
+    /* A second packet can already be complete even if read() would block. */
+    if (flow_next(pack))
+        return true;
 
-    int res = read(flow_fd, buf_write, sizeof(x6200_flow_t));
+    ssize_t n = read(flow_fd, rx.input, sizeof(rx.input));
+    if (n <= 0)
+        return false;
 
-    if (res > 0) {
-        buf_write += res;
-
-        if ((buf_write - buf) > sizeof(x6200_flow_t)) {
-            return flow_check(pack);
-        }
-    }
-
-    return false;
+    rx.pos = 0;
+    rx.len = (size_t)n;
+    return flow_next(pack);
 }
