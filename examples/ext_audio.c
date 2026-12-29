@@ -108,7 +108,7 @@ static void on_telemetry(const x6200_telemetry_t *pack, void *user)
                pack->pack.v1.tx_power, pack->pack.v1.vswr, pack->pack.v1.freq,
                pack->pack.v1.noise_dbm);
     else
-        printf("oem dbm=%u txpwr=%u vswr=%u\n", pack->pack.oem.dbm, pack->pack.oem.tx_power,
+        printf("oem dbm=%d txpwr=%u vswr=%u\n", pack->pack.oem.dbm, pack->pack.oem.tx_power,
                pack->pack.oem.vswr);
 }
 

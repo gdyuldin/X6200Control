@@ -115,7 +115,7 @@ word that is `0x005555AA | (ver << 24)`, so the host accepts a packet when
 
 Both packets end with a 32-bit `crc` computed over the preceding words with
 `calc_crc32` (every 32-bit word except the last). The OEM packet (552 bytes) and
-the v1 packet (1060 bytes) are both a multiple of 4 bytes.
+the v1 packet (1064 bytes) are both a multiple of 4 bytes.
 
 ### Framing
 
@@ -150,7 +150,29 @@ reported as `rx_dropped`. TX sequence numbers are assigned by the host at send
 time. Audio frames interleave with telemetry chunks on the same COBS stream and
 are delivered on a dedicated thread, independently of the telemetry cadence.
 
-### v1 packet layout (1060 bytes)
+### OEM (legacy) packet layout (552 bytes)
+
+| Offset | Size | Field |
+|---|---|---|
+| +0x000 | 4 | magic `AA 55 55 AA` |
+| +0x004 | 512 | `samples` |
+| +0x204 | 4 | `flag` |
+| +0x208 | 1 | `dbm` (signed) |
+| +0x209 | 1 | `tx_power` |
+| +0x20a | 1 | `vswr` |
+| +0x20b | 1 | `alc_level` |
+| +0x20c | 1 | `vext` (0.1 V) |
+| +0x20d | 1 | `vbat` (0.1 V) |
+| +0x20e | 1 | `batcap` (%, signed) |
+| +0x20f | 1 | `bat_temp` (degC, signed) |
+| +0x210 | 4 | `atu_params` (packed L/C/switch) |
+| +0x214 | 2 | `shutdown_count` (seconds to auto-off) |
+| +0x216 | 1 | `tx_audio_level` (0.2 dB, signed; `-128` = invalid) |
+| +0x217 | 9 | `reserved_3` |
+| +0x220 | 4 | `hkey` |
+| +0x224 | 4 | `crc` |
+
+### v1 packet layout (1064 bytes)
 
 | Offset | Size | Field |
 |---|---|---|
@@ -171,7 +193,9 @@ are delivered on a dedicated thread, independently of the telemetry cadence.
 | +0x41a | 1 | `bw_exp` (display bandwidth exponent) |
 | +0x41b | 1 | `noise_dbm` (demod passband noise, signed) |
 | +0x41c | 4 | `hkey` |
-| +0x420 | 4 | `crc` |
+| +0x420 | 1 | `tx_audio_level` (0.2 dB, signed; `-128` = invalid) |
+| +0x421 | 3 | `reserved` |
+| +0x424 | 4 | `crc` |
 
 ## Extended I2C page (extended firmware)
 

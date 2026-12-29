@@ -75,20 +75,25 @@ typedef struct __attribute__((__packed__))
     uint8_t samples[512];
 
     x6200_flow_flags_t flag;
-    uint8_t dbm;
+    int8_t dbm;
     uint8_t tx_power;
     uint8_t vswr;
     uint8_t alc_level;
-    uint8_t vext;
-    uint8_t vbat;
-    uint8_t batcap;
-    uint8_t reserved_2;
-    uint32_t atu_params;
-    uint32_t reserved_3[3];
+    uint8_t vext; /* 0.1 V */
+    uint8_t vbat; /* 0.1 V */
+    int8_t batcap; /* % */
+    int8_t bat_temp; /* degC */
+    uint32_t atu_params; /* packed L/C/switch */
+    uint16_t shutdown_count; /* seconds to auto-off */
+    int8_t tx_audio_level; /* 0.2 dB; -128 = invalid */
+    uint8_t reserved_3[9];
     uint32_t hkey;
 
     uint32_t crc;
 } x6200_flow_t;
+
+/* Compile-time guard: the on-wire OEM packet is exactly 552 bytes. */
+typedef char x6200_flow_size_must_be_552[sizeof(x6200_flow_t) == 552 ? 1 : -1];
 
 /*
  * Telemetry packet magic: the wire bytes are `AA 55 55 <ver>`, the last (most
@@ -123,13 +128,15 @@ typedef struct __attribute__((__packed__))
     uint8_t bw_exp; /* display bandwidth exponent */
     int8_t noise_dbm; /* demod passband noise */
     uint32_t hkey;
+    int8_t tx_audio_level; /* 0.2 dB; -128 = invalid */
+    uint8_t reserved[3];
 
     uint32_t crc;
 } x6200_telemetry_flow_v1_t;
 
-/* Compile-time guard: the on-wire v1 packet is exactly 1060 bytes. */
+/* Compile-time guard: the on-wire v1 packet is exactly 1064 bytes. */
 typedef char
-    x6200_telemetry_flow_v1_size_must_be_1060[sizeof(x6200_telemetry_flow_v1_t) == 1060 ? 1 : -1];
+    x6200_telemetry_flow_v1_size_must_be_1064[sizeof(x6200_telemetry_flow_v1_t) == 1064 ? 1 : -1];
 
 typedef enum
 {
