@@ -54,7 +54,7 @@ typedef struct
     bool battery_high_temp : 1;
     bool pa_high_temp : 1;
 
-    bool : 1;
+    bool adc_overload: 1;
     bool : 1;
     bool : 1;
     bool power_key : 1;
