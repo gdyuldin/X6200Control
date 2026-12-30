@@ -37,7 +37,8 @@ READS (MCU -> host):
 | `0x1100..` | VFO B state |
 | `0x1200..` | report state (selected VFO, FFT decimation, ...) |
 | `0x2000` | `1` = base/MCU ready |
-| `0x3000..` | counter tables |
+| `0x3000..0x303F` | CW decoder text: 64-byte NUL-terminated rolling string |
+| `0x3040..0x3043` | CW decoder speed in WPM, IEEE-754 `float32`, little-endian |
 
 ## Command block
 
@@ -47,6 +48,20 @@ against its own applied shadow, so re-sending the whole block is harmless and is
 used to keep the link in sync. Command IDs and their bit packing are listed in
 `x6200_cmd_enum_t` (`low/control.h`); `x6200_sple_atue_trx` additionally uses the
 bit flags of the `x6200_sple` enum.
+
+### CW decoder command word
+
+Index `32` (`0x0080`) configures the CW decoder:
+
+| Bits | Field |
+|---|---|
+| `0..7` | detection threshold in 0.5 dB steps (clamped to 0..25 dB) |
+| `8` | enable |
+| `9..31` | reserved |
+
+The decoder is disabled by default with threshold `0x23` (17.5 dB). The decoded
+text and measured speed are read from the base read windows at `0x3000` and
+`0x3040` (see the register map above).
 
 ## Host commands (`0xFFFE`)
 

@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include "aether_radio/x6200_control/low/control.h"
 
@@ -73,6 +74,19 @@ AETHER_X6200CTRL_API void x6200_control_key_vol_set(uint16_t vol);
 AETHER_X6200CTRL_API void x6200_control_key_train_set(bool train);
 AETHER_X6200CTRL_API void x6200_control_qsk_time_set(uint16_t time);
 AETHER_X6200CTRL_API void x6200_control_key_ratio_set(float ratio);
+
+/* CW decoder */
+
+AETHER_X6200CTRL_API void x6200_control_cw_decoder_set(bool on);
+AETHER_X6200CTRL_API void x6200_control_cw_decoder_threshold_set(float db); /* 0 - 25 dB */
+
+/* Copy the current decoded text window (NUL-terminated, truncated to `size`).
+ * Returns false if the I2C read fails. The text is a rolling string: the
+ * application locates the previously seen tail to extract new characters. */
+AETHER_X6200CTRL_API bool x6200_control_get_cw_text(char *out, size_t size);
+
+/* Current measured speed in WPM (IEEE-754 float32), or 0 on read failure. */
+AETHER_X6200CTRL_API float x6200_control_get_cw_speed();
 
 /* Line's settings */
 

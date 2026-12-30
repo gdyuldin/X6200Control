@@ -15,6 +15,18 @@
 static x6200_vfo_t fg_vfo;
 static x6200_mode_t vfo_modes[2] = {x6200_mode_lsb, x6200_mode_lsb};
 
+/* User units to protocol steps clamped to [0, max]. The ordered float compare
+ * rejects NaN/infinity before the cast. */
+static uint8_t steps_from_float(float value, float steps_per_unit, uint8_t max)
+{
+    if (!(value > 0.0f))
+        return 0;
+    if (value >= (float)max / steps_per_unit)
+        return max;
+
+    return (uint8_t)(value * steps_per_unit + 0.5f);
+}
+
 /* VFO Settings */
 
 void x6200_control_vfo_mode_set(x6200_vfo_t vfo, x6200_mode_t mode)
@@ -393,6 +405,22 @@ void x6200_control_key_ratio_set(float ratio) {
     x6200_control_cmd(x6200_qsktime_kr, val.i);
 }
 
+/* CW decoder */
+
+void x6200_control_cw_decoder_set(bool on) {
+    x6200_cw_decoder_t val = { .i = x6200_control_get(x6200_reg_32) };
+    val.v.enable = on;
+
+    x6200_control_cmd(x6200_reg_32, val.i);
+}
+
+void x6200_control_cw_decoder_threshold_set(float db) {
+    x6200_cw_decoder_t val = { .i = x6200_control_get(x6200_reg_32) };
+    val.v.threshold = steps_from_float(db, 2.0f, X6200_CW_DECODER_THRESHOLD_MAX);
+
+    x6200_control_cmd(x6200_reg_32, val.i);
+}
+
 void x6200_control_linein_set(uint8_t gain) {
     x6200_ling_loutg_imicg_hmicg_t val = { .i = x6200_control_get(x6200_ling_loutg_imicg_hmicg) };
     val.v.ling = gain;
@@ -766,16 +794,9 @@ bool x6200_control_ext_set_demod_tap(x6200_demod_tap_t tap)
                                         tap == X6200_DEMOD_TAP_AUDIO ? 1u : 0u);
 }
 
-/* User units to the protocol's 0.1 steps, clamped to [0, max]. The ordered
- * float compare rejects NaN/infinity before the cast. */
 static uint8_t ext_tenths_from_float(float value, uint8_t max)
 {
-    if (!(value > 0.0f))
-        return 0;
-    if (value >= (float)max / 10.0f)
-        return max;
-
-    return (uint8_t)(value * 10.0f + 0.5f);
+    return steps_from_float(value, 10.0f, max);
 }
 
 bool x6200_control_ext_set_tx_filter(int16_t low, int16_t high)

@@ -62,7 +62,7 @@ typedef enum
     x6200_monilevel_fftdec_fftzoomcw, // monitor level (0..7) | FFT decimation (8..11) | FFT zoom CW (12..15)
     x6200_rxfilter,               // generic RX filter window (low<<16 | high)
 
-    x6200_reg_32 = 32,            // misc register (CW decoder threshold/switch, ...)
+    x6200_reg_32 = 32,            // CW decoder: threshold (bits0..7) | enable (bit8)
     x6200_ks_km_kimb_cwtone_cwvol_cwtrain, // keyer speed/mode/iambic/CW tone/vol/train
     x6200_qsktime_kr,             // QSK time (bits0..15) | dot-dash ratio * 10 (bits16..31)
     x6200_rxeq,                   // RX EQ: five signed 5-bit bands + enable (bit25)
@@ -290,6 +290,18 @@ I2C_REG_T({
     int16_t low;           // bits 16..31
 }) x6200_rxfilter_t;
 
+/* CW decoder command word (x6200_reg_32). Threshold is in 0.5 dB steps,
+ * clamped to 0..25 dB (raw 0..50); the default threshold is 0x23 (17.5 dB)
+ * and the decoder is disabled by default. */
+#define X6200_CW_DECODER_THRESHOLD_MAX 50
+#define X6200_CW_DECODER_THRESHOLD_DEFAULT 0x23
+
+I2C_REG_T({
+    uint32_t threshold: 8;  // bits 0..7, detection threshold, 0.5 dB steps
+    uint32_t enable: 1;     // bit 8
+    uint32_t _rsvd_9: 23;   // bits 9..31
+}) x6200_cw_decoder_t;
+
 /* Extended-page words (extended firmware). See ext_protocol.h / X6200_EXT_CMD_*. */
 
 I2C_REG_T({
@@ -334,8 +346,8 @@ I2C_REG_T({
  *   0x1100..        VFO B state
  *   0x1200..        report state (VFO select, FFT decimation, ...)
  *   0x2000          1 = MCU/base ready
- *   0x3000..0x303F  counter table
- *   0x3040..0x3043  counter table
+ *   0x3000..0x303F  CW decoder text (64 bytes, NUL-terminated rolling string)
+ *   0x3040..0x3043  CW decoder speed in WPM (IEEE-754 float32 little-endian)
  */
 #define X6200_REG_BASE_INFO    0x0000
 #define X6200_REG_CMD_BLOCK    0x0000
@@ -344,7 +356,8 @@ I2C_REG_T({
 #define X6200_REG_VFOB_STATE   0x1100
 #define X6200_REG_REPORT       0x1200
 #define X6200_REG_READY        0x2000
-#define X6200_REG_COUNTERS     0x3000
+#define X6200_REG_CW_TEXT      0x3000
+#define X6200_REG_CW_SPEED     0x3040
 #define X6200_REG_CALIB_WRITE  0xF000
 #define X6200_REG_HOST_CMD     0xFFFE
 
@@ -365,6 +378,9 @@ I2C_REG_T({
 #define X6200_HOST_CMD_SAVE_CALIB   0x8005
 #define X6200_HOST_CMD_POWER_OFF    0x8009
 #define X6200_HOST_CMD_IAP_REBOOT   0x800A
+
+/* CW decoder text window size (register 0x3000). */
+#define X6200_CW_TEXT_SIZE 64
 
 /* Size of the calibration block exchanged over I2C (0x1FB). */
 #define X6200_CALIBRATION_DATA_SIZE 507

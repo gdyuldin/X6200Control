@@ -288,6 +288,8 @@ bool x6200_control_init()
     all_cmd.arg[x6200_rxfilter] = (x6200_rxfilter_t){.v = {.low = 150, .high = 2900}}.i;
     all_cmd.arg[x6200_rxvol] = 5;
     all_cmd.arg[x6200_rfg_txpwr] = (x6200_rfg_txpwr_t){.v = {.rfg = 100, .txpwr = 5}}.i;
+    all_cmd.arg[x6200_reg_32] = (x6200_cw_decoder_t){
+        .v = {.threshold = X6200_CW_DECODER_THRESHOLD_DEFAULT, .enable = false}}.i;
 
     if (!send_regs(&all_cmd, sizeof(all_cmd))) {
         printf("Can't write data to BASE\n");
@@ -369,6 +371,37 @@ char *x6200_control_get_fw_version()
     if (!x6200_control_get_base_info(&info))
         return NULL;
     return base_info_cache.fw_ver;
+}
+
+bool x6200_control_get_cw_text(char *out, size_t size)
+{
+    uint8_t raw[X6200_CW_TEXT_SIZE];
+
+    if (out == NULL || size == 0)
+        return false;
+    if (!get_regs(X6200_REG_CW_TEXT, raw, sizeof(raw)))
+        return false;
+
+    size_t len = strnlen((const char *)raw, sizeof(raw));
+    if (len >= size)
+        len = size - 1;
+    memcpy(out, raw, len);
+    out[len] = '\0';
+    return true;
+}
+
+float x6200_control_get_cw_speed(void)
+{
+    uint8_t raw[4];
+
+    if (!get_regs(X6200_REG_CW_SPEED, raw, sizeof(raw)))
+        return 0.0f;
+
+    uint32_t bits = (uint32_t)raw[0] | ((uint32_t)raw[1] << 8) | ((uint32_t)raw[2] << 16) |
+                    ((uint32_t)raw[3] << 24);
+    float wpm;
+    memcpy(&wpm, &bits, sizeof(wpm));
+    return wpm;
 }
 
 /* Re-send the whole command block (register 0x0000, 0xd8 bytes); used to keep
